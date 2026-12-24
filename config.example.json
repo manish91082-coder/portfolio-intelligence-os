@@ -1,0 +1,5 @@
+{
+  "auth": "https://auth.example.invalid/database/auth",
+  "api": "https://api.example.invalid/database/rest/v1",
+  "callback": "https://dashboard.example.invalid"
+}
