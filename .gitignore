@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.db
+*.parquet
+*.zip
+*.pem
+*.key
+private/
+data/
+exports/
+checkpoints/
+__pycache__/
+node_modules/
+.vercel/
