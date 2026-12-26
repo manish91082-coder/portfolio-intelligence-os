@@ -1,11 +1,12 @@
-import unittest,sys,json
+import unittest,sys,json,hashlib
+from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tests'))
-from render_only import App
+from render_only import App,Bootstrap,configured,BASE_MANIFEST
 from test_owner_otp import OTPFixture
 from test_cloud import U,E,B,UP,DB,H,SOURCE_PROJECT,C
 from p34.auth import ManagedOwner,COOKIE
-from p34.backend import Portfolio
+from p34.backend import Portfolio,Closed
 O='https://p34-fixture.onrender.com'
 class TestApp(unittest.TestCase):
  def fixtures(self):
@@ -43,4 +44,54 @@ class TestApp(unittest.TestCase):
    a,f,d,_=self.fixtures();setattr(f,key,value)
    self.req(a,{'action':'signin-code-send','email':E});self.assertEqual(self.req(a,{'action':'signin-code-confirm','email':E,'otp':'987654'})[0],401)
    self.assertEqual(self.req(a,c=C,path='/app.js')[0],401);self.assertFalse(d.calls)
+
+ def test_configuration_mapping_optional_and_bootstrap_denied(self):
+  root=Path(__file__).resolve().parent
+  h=hashlib.sha256((root/'SHA256SUMS').read_bytes()).hexdigest()
+  env={'P34_EXPECTED_FALLBACK_ADAPTER_SHA256':h,'RENDER':'true','RENDER_SERVICE_TYPE':'web',
+   'RENDER_SERVICE_ID':'srv-test','P34_EXPECTED_RENDER_SERVICE_ID':'srv-test',
+   'RENDER_GIT_COMMIT':'c'*40,'P34_EXPECTED_FALLBACK_COMMIT':'c'*40,
+   'RENDER_GIT_REPO_SLUG':'example/fixture','P34_EXPECTED_FALLBACK_REPO':'example/fixture',
+   'RENDER_EXTERNAL_HOSTNAME':O[8:],'P34_FALLBACK_MODE':'bootstrap-closed'}
+  self.assertIsInstance(configured(env),Bootstrap)
+  for value in ('','b'*64):
+   with self.assertRaises(Closed): configured({**env,'P34_EXPECTED_MAPPING_SHA256':value})
+  f=OTPFixture();f.auth=ManagedOwner(B,O,U,UP,E,f.call)
+  owner={**env,'P34_FALLBACK_MODE':'app-owner-review','P34_RUNTIME_MODE':'owner-test',
+   'P34_AUTH_BASE':B,'P34_OWNER_USER_ID':U,'P34_OWNER_EMAIL':E,'P34_AUTH_COOKIE_NAME':UP,
+   'P34_READ_DSN':'synthetic only','P34_SOURCE_SHA256':H,'P34_TARGET_MESSAGES':'4',
+   'P34_EXPECTED_SOURCE_PROJECT_ID':SOURCE_PROJECT}
+  with patch('render_only.ManagedOwner',return_value=f.auth),patch('render_only.postgres_connector',return_value=lambda:DB()) as connector:
+   for value in ('', 'B'*64,'b'*63,'b'*64+'\n'):
+    with self.assertRaises(Closed): configured({**owner,'P34_EXPECTED_MAPPING_SHA256':value})
+   self.assertFalse(connector.called)
+   self.assertIsNone(configured(owner).db.expected_mapping_sha)
+   self.assertEqual(configured({**owner,'P34_EXPECTED_MAPPING_SHA256':'b'*64}).db.expected_mapping_sha,'b'*64)
+   with self.assertRaises(Closed): configured({**owner,'P34_RUNTIME_MODE':'owner-verification','P34_EXPECTED_MAPPING_SHA256':'b'*64})
+
+ def test_bound_exact_p32_scope_and_manifest_denial(self):
+  class EvidenceDB(DB):
+   def execute(self,sql,p=()):
+    if 'p34_project_evidence' not in sql:return super().execute(sql,p)
+    self.calls.append((sql,p));self.rows=[]
+    if 'FROM p34_project_evidence.manifest' in sql:self.rows=[(self.manifest,H,SOURCE_PROJECT)]
+    elif 'approved_mapping_counts' in sql:self.rows=[(1,)] if p[0]=='P32' else []
+    elif 'SELECT count(*)' in sql:self.rows=[(1,1)] if p[0]=='P32' else [(0,0)]
+    elif p[0]=='P32':self.rows=[('P32','c','n','user',hashlib.sha256(self.body.encode()).hexdigest(),'APPROVED_PRIMARY',*(['d'*64]*4),1,'Synthetic title',self.body)]
+  a,f,_,_=self.fixtures();d=EvidenceDB();d.manifest='b'*64
+  a.db=Portfolio(lambda:d,H,4,SOURCE_PROJECT,'b'*64)
+  def req(project):return {'action':'read','operation':'project_evidence_search','args':{'project_id':project,'q':'synthetic','offset':0}}
+  self.assertEqual(self.req(a,req('P32'))[0],401);self.assertFalse(d.calls)
+  f.active=True
+  r=self.req(a,req('P32'),C);self.assertEqual(r[0],200)
+  b=json.loads(r[2]);self.assertEqual(b['status'],'APPROVED_HISTORICAL_MATCHES');self.assertEqual(b['evidence'][0]['project_id'],'P32');self.assertNotIn('body_text',b['evidence'][0]);self.assertFalse(b['execution_authorized'])
+  self.assertEqual(json.loads(self.req(a,req('P01'),C)[2])['status'],'NO_APPROVED_MATCH')
+  d.manifest='c'*64
+  self.assertEqual(self.req(a,req('P32'),C)[0],503)
+  self.assertEqual(self.req(a,{'action':'read','operation':'search','args':{'q':'synthetic'}},C)[0],200)
+  a.db=Portfolio(lambda:d,H,4,SOURCE_PROJECT)
+  self.assertEqual(json.loads(self.req(a,req('P32'),C)[2])['status'],'PROJECT_EVIDENCE_NOT_BOUND')
+  self.assertEqual(self.req(a,{'action':'logout'},C)[0],200)
+  self.assertEqual(self.req(a,req('P32'),C)[0],401)
+
 if __name__=='__main__':unittest.main()

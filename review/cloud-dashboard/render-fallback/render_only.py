@@ -89,15 +89,17 @@ class Bootstrap:
 def configured(env=os.environ):
  check_base();check_adapter(env.get('P34_EXPECTED_FALLBACK_ADAPTER_SHA256'))
  bootstrap=env.get('P34_FALLBACK_MODE')=='bootstrap-closed'
- if env.get('RENDER')!='true' or env.get('RENDER_SERVICE_TYPE')!='web' or not re.fullmatch(r'srv-[a-z0-9]+',env.get('RENDER_SERVICE_ID','')) or (not bootstrap or env.get('P34_EXPECTED_RENDER_SERVICE_ID') is not None) and env.get('RENDER_SERVICE_ID')!=env.get('P34_EXPECTED_RENDER_SERVICE_ID') or not re.fullmatch(r'[0-9a-f]{40}',env.get('RENDER_GIT_COMMIT','')) or env.get('RENDER_GIT_COMMIT')!=env.get('P34_EXPECTED_FALLBACK_COMMIT') or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',env.get('RENDER_GIT_REPO_SLUG','')) or env.get('RENDER_GIT_REPO_SLUG')!=env.get('P34_EXPECTED_FALLBACK_REPO') or 'P34_EXPECTED_MAPPING_SHA256' in env:raise Closed()
+ if env.get('RENDER')!='true' or env.get('RENDER_SERVICE_TYPE')!='web' or not re.fullmatch(r'srv-[a-z0-9]+',env.get('RENDER_SERVICE_ID','')) or (not bootstrap or env.get('P34_EXPECTED_RENDER_SERVICE_ID') is not None) and env.get('RENDER_SERVICE_ID')!=env.get('P34_EXPECTED_RENDER_SERVICE_ID') or not re.fullmatch(r'[0-9a-f]{40}',env.get('RENDER_GIT_COMMIT','')) or env.get('RENDER_GIT_COMMIT')!=env.get('P34_EXPECTED_FALLBACK_COMMIT') or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',env.get('RENDER_GIT_REPO_SLUG','')) or env.get('RENDER_GIT_REPO_SLUG')!=env.get('P34_EXPECTED_FALLBACK_REPO'):raise Closed()
  origin=exact_origin('https://'+env['RENDER_EXTERNAL_HOSTNAME'],r'[a-z0-9-]+\.onrender\.com')
- private=('P34_AUTH_BASE','P34_AUTH_COOKIE_NAME','P34_OWNER_USER_ID','P34_OWNER_EMAIL','P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES','P34_EXPECTED_SOURCE_PROJECT_ID')
+ private=('P34_AUTH_BASE','P34_AUTH_COOKIE_NAME','P34_OWNER_USER_ID','P34_OWNER_EMAIL','P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES','P34_EXPECTED_SOURCE_PROJECT_ID','P34_EXPECTED_MAPPING_SHA256')
  if env.get('P34_FALLBACK_MODE')=='bootstrap-closed':
   if env.get('P34_RUNTIME_MODE') not in (None,'bootstrap-closed') or any(k in env for k in private):raise Closed()
   return Bootstrap(origin)
  if env.get('P34_FALLBACK_MODE')!='app-owner-review' or env.get('P34_RUNTIME_MODE')!='owner-test':raise Closed()
+ mapping=env.get('P34_EXPECTED_MAPPING_SHA256')
+ if mapping is not None and not re.fullmatch(r'[0-9a-f]{64}',mapping):raise Closed()
  a=ManagedOwner(env['P34_AUTH_BASE'],origin,env['P34_OWNER_USER_ID'],env['P34_AUTH_COOKIE_NAME'],env['P34_OWNER_EMAIL'])
- db=Portfolio(postgres_connector(env['P34_READ_DSN']),env['P34_SOURCE_SHA256'],int(env['P34_TARGET_MESSAGES']),env['P34_EXPECTED_SOURCE_PROJECT_ID'])
+ db=Portfolio(postgres_connector(env['P34_READ_DSN']),env['P34_SOURCE_SHA256'],int(env['P34_TARGET_MESSAGES']),env['P34_EXPECTED_SOURCE_PROJECT_ID'],mapping)
  return App(origin,a,db)
 def handler_class(app):
  class H(BaseHTTPRequestHandler):
