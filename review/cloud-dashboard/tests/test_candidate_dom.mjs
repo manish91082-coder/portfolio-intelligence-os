@@ -1,7 +1,7 @@
 /** Deterministic DOM-contract harness, not browser/layout proof. Evaluates exact existing app.js in VM. */
 import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
 const exact=new URL('../public/app.js',import.meta.url),src=readFileSync(exact,'utf8');
-assert.equal(createHash('sha256').update(src).digest('hex'),'b4a4918d8e6ce8580af69a2a0c38363b8717afb7c9c2206f2606ad1c2439c69a');
+assert.equal(createHash('sha256').update(src).digest('hex'),'460375742446c905d391c7b5f3ffe729573cfba2d5d9c7e6ffb6c9607a87702e');
 class Element {
  constructor(tag,id=''){this.tag=tag;this.id=id;this.children=[];this.dataset={};this.attrs={};this.value='';this.hidden=false;this._text='';this.className=''}
  append(...xs){this.children.push(...xs.map(x=>typeof x==='string'?Object.assign(new Element('#text'),{_text:x}):x))}
@@ -40,6 +40,17 @@ async function fetch(url,options){assert.equal(url,'/api/portfolio');const b=JSO
  case 'typed_graph':return reply({project_id:a.project_id,execution_authorized:false,status:'REVIEWED_TYPED_EDGES',projection_as_of:'2026-01-01',items:[{project_id:a.project_id,to_project_id:mode==='foreign'?'P26':a.project_id,scope:'reviewed_typed_edge',execution_authorized:false,from_id:'p',from_kind:'PROJECT',from_title:'Fixture project',to_id:'c',to_kind:'CONVERSATION',to_title:'Fixture conversation',edge_kind:'BELONGS_TO',evidence_id:'e',conversation_id:'c',node_id:'n',body_sha256:'a'.repeat(64),observed_at:'2026-01-01'}],offset:a.offset,limit:20,has_more:false});
  case 'attachment_summary':return reply({scope:'conversation_attachment_metadata',execution_authorized:false,status:'ATTACHMENT_METADATA_SUMMARY',counts:{blobs:1,locators:1,library_rows:2,library_unmatched:1,exact_refs:1,unresolved_refs:1,conflict_refs:0}});
  case 'attachment_page':return reply({scope:'conversation_attachment_metadata',conversation_id:a.conversation_id,execution_authorized:false,status:'ATTACHMENT_METADATA_PAGE',items:[{ref_sha:'a'.repeat(64),link_state:'UNRESOLVED',prefix_kind:null,bytes:null}],has_more:false});
+ case 'source_associations':{
+ const root={scope:'historical_source_association_review',review_state:'SOURCE_ASSOCIATION_REVIEW_ONLY',authority:'NONE',active:false,allows_assignment:false,execution_authorized:false,after_candidate:a.after_candidate??null};
+ if(mode==='unbound')return reply({...root,status:'SOURCE_ASSOCIATION_NOT_BOUND',items:[],total_candidates:null,next_candidate:null});
+ const items=[false,true].map((flat,i)=>({candidate_id:String(i+1).repeat(64),candidate_record_sha:'3'.repeat(64),target_kind:flat?'DORMANT_INDEX_WORKSTREAM':'ORIGINAL_CANONICAL_REGISTRY',target_id:flat?'W-FIXTURE':'P01',source_mode:flat?'FLAT_VISIBLE':'RAW_PAGE',capture_sha:'4'.repeat(64),manifest_sha:'5'.repeat(64),body_sha:'6'.repeat(64),byte_size:12,evidence_rule:flat?'OVERLAY_FLAT_VISIBLE_DIRECTIVE':'ORIGINAL_RAW_PAGE_DIRECTIVE',source_ordinal:flat?0:null,source_file_sha:flat?'7'.repeat(64):null,page_no:flat?null:1,fragment_ordinal:flat?null:0,start_offset:flat?null:0,end_offset:flat?null:8,page_sha:flat?null:'8'.repeat(64),chunk_sha:flat?null:'9'.repeat(64),direct_naming_scope:'CURRENT_OWNER_NAMED_CAPTURE_REVIEW_ONLY',historical_scope:'EXACT_COMPLETE_USER_ROLE_PATTERN_REVIEW_ONLY',review_state:'CANDIDATE',authority:'NONE',active:false,allows_assignment:false}));
+ const data={...root,status:'SOURCE_ASSOCIATION_CANDIDATES',version:1,source_manifest_sha:'a'.repeat(64),rowset_sha:'b'.repeat(64),total_candidates:2,items,next_candidate:null};
+ if(mode==='foreign')items[0].target_id='W-FOREIGN';
+ if(mode==='raw')items[0].body_text='PRIVATE SENTINEL';
+ if(mode==='bad-offset')items[0].end_offset=13;
+ if(mode==='defer')return new Promise(resolve=>{pending=()=>resolve(reply(data))});
+ return reply(data);
+ }
  case 'overlay_workstreams':{
  const root={scope:'additional_indexed_workstreams',cohort:'INDEX_WORKSTREAM_CANDIDATE',active:false,allows_conversation_assignment:false,execution_authorized:false,after_row:a.after_row??null};
  if(mode==='unbound')return reply({...root,status:'WORKSTREAM_OVERLAY_NOT_BOUND',items:[],total_workstreams:null,next_row:null});
@@ -88,5 +99,9 @@ mode='unbound';await run('overlay_workstreams',{});assert(text().includes('Count
 mode='foreign';await run('overlay_workstreams',{});assert(text().includes('Index response not verified'));assert(!text().includes('FOREIGN SENTINEL'));ok('overlay foreign base project denied');
 for(const m of ['raw-status','raw-name','bad-date','bad-row']){mode=m;await run('overlay_workstreams',{});assert(text().includes('Index response not verified'));assert(!text().includes('RAW SENTINEL')&&!text().includes('A@example.test'));ok('strict overlay deny '+m)}
 mode='defer';const inflightOverlay=run('overlay_workstreams',{});await settle();assert(pending);await run('projects',{});pending();await inflightOverlay;assert(text().includes('Fictional project')&&!text().includes('Fixture workstream'));ok('stale overlay cannot overwrite later navigation');
+mode='bound';await run('decisions',{project_id:'P32'});await click('Historical source association review');assert(text().includes('Recorded association candidates: 2')&&text().includes('Original canonical registry target')&&text().includes('Separate indexed workstream target'));assert(text().includes('Source body hash (not content)')&&!text().includes('PRIVATE SENTINEL'));assert.equal(buttons().length,0);ok('historical source association review distinct from decisions and assignment; hashes only');
+mode='unbound';await run('source_associations',{});assert(text().includes('Candidate count is unknown, not zero'));assert.equal(buttons().length,0);ok('source association unbound has unknown count');
+for(const m of ['foreign','raw','bad-offset']){mode=m;await run('source_associations',{});assert(text().includes('Source association response not verified'));assert(!text().includes('PRIVATE SENTINEL')&&!text().includes('W-FOREIGN'));ok('source association fail closed '+m)}
+mode='defer';const inflightAssociation=run('source_associations',{});await settle();assert(pending);await run('projects',{});pending();await inflightAssociation;assert(text().includes('Fictional project')&&!text().includes('Recorded association candidates'));ok('stale association response cannot overwrite navigation');
 mode='bound';await run('candidate_review_list',{project_id:'P32',kind:'DECISION',offset:0});mode='defer';const inflight2=click('Candidate detail');await settle();assert(pending);await get('logout').onclick();pending();await inflight2;assert.equal(text(),'');assert.equal(get('workspace').hidden,true);assert(!text().includes('STALE SENTINEL'));ok('logout clears and rejects deferred stale render');
 console.log('TOTAL '+tests+' deterministic exact-app DOM contract checks; no actual browser/layout/host evidence');

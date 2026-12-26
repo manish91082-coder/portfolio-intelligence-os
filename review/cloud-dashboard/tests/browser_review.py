@@ -26,6 +26,14 @@ def run(browser,width):
     elif op in ('projects','context','decisions','tasks','graph'):
      d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','cluster':'Knowledge','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only'}
      if op=='projects':d['items'].append({'project_id':'P32','name':'Other synthetic','status':'REVIEW','cluster':'Commerce'})
+    elif op=='source_associations':
+     assert b['args']=={}
+     base={'scope':'historical_source_association_review','review_state':'SOURCE_ASSOCIATION_REVIEW_ONLY','authority':'NONE','active':False,'allows_assignment':False,'execution_authorized':False,'after_candidate':None}
+     if not state.get('association_mode'):d={**base,'status':'SOURCE_ASSOCIATION_NOT_BOUND','items':[],'total_candidates':None,'next_candidate':None}
+     else:
+      items=[{'candidate_id':str(i+1)*64,'candidate_record_sha':'3'*64,'target_kind':'DORMANT_INDEX_WORKSTREAM' if flat else 'ORIGINAL_CANONICAL_REGISTRY','target_id':'W-FIXTURE' if flat else 'P01','source_mode':'FLAT_VISIBLE' if flat else 'RAW_PAGE','capture_sha':'4'*64,'manifest_sha':'5'*64,'body_sha':'6'*64,'byte_size':12,'evidence_rule':'OVERLAY_FLAT_VISIBLE_DIRECTIVE' if flat else 'ORIGINAL_RAW_PAGE_DIRECTIVE','source_ordinal':0 if flat else None,'source_file_sha':'7'*64 if flat else None,'page_no':None if flat else 1,'fragment_ordinal':None if flat else 0,'start_offset':None if flat else 0,'end_offset':None if flat else 8,'page_sha':None if flat else '8'*64,'chunk_sha':None if flat else '9'*64,'direct_naming_scope':'CURRENT_OWNER_NAMED_CAPTURE_REVIEW_ONLY','historical_scope':'EXACT_COMPLETE_USER_ROLE_PATTERN_REVIEW_ONLY','review_state':'CANDIDATE','authority':'NONE','active':False,'allows_assignment':False} for i,flat in enumerate([False,True])]
+      if state['association_mode']=='foreign':items[0]['target_id']='W-FOREIGN'
+      d={**base,'status':'SOURCE_ASSOCIATION_CANDIDATES','version':1,'source_manifest_sha':'a'*64,'rowset_sha':'b'*64,'total_candidates':2,'items':items,'next_candidate':None}
     elif op=='overlay_workstreams':
      args=b['args'];assert args in ({},{'after_row':21})
      base={'scope':'additional_indexed_workstreams','cohort':'INDEX_WORKSTREAM_CANDIDATE','active':False,'allows_conversation_assignment':False,'execution_authorized':False,'after_row':args.get('after_row')}
@@ -102,6 +110,9 @@ def run(browser,width):
  page.get_by_role('button',name='पहला पेज',exact=True).click();page.get_by_text('W-2 · Synthetic workstream 2',exact=True).wait_for()
  state['overlay_mode']='foreign';page.locator('[data-op=overlay_workstreams]').click();page.get_by_text('इंडेक्स उत्तर सत्यापित नहीं।',exact=True).wait_for();assert 'FOREIGN SENTINEL' not in page.locator('#out').inner_text()
  state['overlay_mode']=None
+ page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('स्रोत संबंध नहीं जुड़े',exact=True).wait_for()
+ state['association_mode']='bound';page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('W-FIXTURE · अलग इंडेक्स कार्यक्षेत्र लक्ष्य',exact=True).wait_for();assert page.locator('#out button').count()==0
+ state['association_mode']='foreign';page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('स्रोत संबंध उत्तर सत्यापित नहीं।',exact=True).wait_for();assert 'W-FOREIGN' not in page.locator('#out').inner_text();state['association_mode']=None
  page.locator('[data-op=decisions]').click();page.get_by_text('Recorded next action',exact=True).wait_for();assert page.locator('#panel-state').inner_text()=='ऐतिहासिक रिकॉर्ड'
  page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('Synthetic historical decision candidate',exact=True).wait_for()
  assert 'वर्तमान स्थिति अज्ञात' in page.locator('#out').inner_text()

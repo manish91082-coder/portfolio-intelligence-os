@@ -35,4 +35,5 @@ run_one p34_fixture_increment_metadata "$INCREMENT/test-v1-metadata.mjs" "V1_SCH
 # This is the literal name of a new synthetic fixture DB inside the isolated cluster only.
 run_one portfolio "$INCREMENT/test-v2-transport.mjs" "V2_SCHEMA=$INCREMENT/increment002-schema.review.sql"
 run_one portfolio "$BASE/registry-overlay-review/test-reader.mjs"
-echo 'EXACT NATIVE PG17.12 SIX SYNTHETIC FIXTURES COMPLETE'
+run_one portfolio "$BASE/source-association-review/test-reader.mjs"
+echo 'EXACT NATIVE PG17.12 SEVEN SYNTHETIC FIXTURES COMPLETE'
