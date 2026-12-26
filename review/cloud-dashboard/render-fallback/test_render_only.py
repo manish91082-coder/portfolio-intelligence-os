@@ -97,4 +97,46 @@ class TestApp(unittest.TestCase):
   self.assertEqual(self.req(a,{'action':'logout'},C)[0],200)
   self.assertEqual(self.req(a,req('P32'),C)[0],401)
 
+
+ def test_explorer_server_pins_paired_and_bootstrap_denied(self):
+  import test_historical_explorer as hx
+  root=Path(__file__).resolve().parent
+  h=hashlib.sha256((root/'SHA256SUMS').read_bytes()).hexdigest()
+  env={'P34_EXPECTED_FALLBACK_ADAPTER_SHA256':h,'RENDER':'true','RENDER_SERVICE_TYPE':'web',
+   'RENDER_SERVICE_ID':'srv-test','P34_EXPECTED_RENDER_SERVICE_ID':'srv-test',
+   'RENDER_GIT_COMMIT':'c'*40,'P34_EXPECTED_FALLBACK_COMMIT':'c'*40,
+   'RENDER_GIT_REPO_SLUG':'example/fixture','P34_EXPECTED_FALLBACK_REPO':'example/fixture',
+   'RENDER_EXTERNAL_HOSTNAME':O[8:],'P34_FALLBACK_MODE':'bootstrap-closed'}
+  k1='P34_EXPECTED_REVIEW_PROJECTION_SHA256';k2='P34_EXPECTED_ATTACHMENT_SNAPSHOT_SHA256';k3='P34_EXPECTED_INCREMENT_FIXTURE_SHA256'
+  pins={k1:hx.P,k2:hx.A}
+  for k in (k1,k2,k3):
+   for value in ('',hx.P):
+    with self.assertRaises(Closed):configured({**env,k:value})
+  f=OTPFixture();f.auth=ManagedOwner(B,O,U,UP,E,f.call);d=hx.ExplorerDB()
+  owner={**env,'P34_FALLBACK_MODE':'app-owner-review','P34_RUNTIME_MODE':'owner-test',
+   'P34_AUTH_BASE':B,'P34_OWNER_USER_ID':U,'P34_OWNER_EMAIL':E,'P34_AUTH_COOKIE_NAME':UP,
+   'P34_READ_DSN':'synthetic only','P34_SOURCE_SHA256':H,'P34_TARGET_MESSAGES':'4',
+   'P34_EXPECTED_SOURCE_PROJECT_ID':SOURCE_PROJECT,'P34_EXPECTED_MAPPING_SHA256':hx.M}
+  with patch('render_only.ManagedOwner',return_value=f.auth) as auth,patch('render_only.postgres_connector',return_value=lambda:d) as connector:
+   for bad in ({k1:hx.P},{k2:hx.A},{k1:'',k2:hx.A},{k1:hx.P,k2:'A'*64},{k1:hx.P,k2:None},{**pins,k3:hx.I},{k3:''}):
+    with self.assertRaises(Closed):configured({**owner,**bad})
+   with self.assertRaises(Closed):configured({**{k:v for k,v in owner.items() if k!='P34_EXPECTED_MAPPING_SHA256'},**pins})
+   self.assertFalse(auth.called);self.assertFalse(connector.called)
+   a=configured(owner);self.assertIsNone(a.db.expected_review_projection_sha);self.assertIsNone(a.db.expected_attachment_snapshot_sha);self.assertIsNone(a.db.expected_increment_fixture_sha)
+   f.active=True
+   def read(op,args):return {'action':'read','operation':op,'args':args}
+   typed=read('typed_graph',{'project_id':'P32','offset':0});attach=read('attachment_summary',{});inc=read('increment_summary',{})
+   for req in (typed,attach,inc):self.assertTrue(json.loads(self.req(a,req,C)[2])['status'].endswith('_NOT_BOUND'))
+   self.assertFalse(any('p34_intelligence.' in sql or 'p34_attachment_review.' in sql or 'p34_increment.' in sql for sql,_ in d.calls))
+   a=configured({**owner,**pins})
+   self.assertEqual(a.db.expected_review_projection_sha,hx.P);self.assertEqual(a.db.expected_attachment_snapshot_sha,hx.A);self.assertIsNone(a.db.expected_increment_fixture_sha)
+   before=len(d.calls);self.assertEqual(self.req(a,typed)[0],401);self.assertEqual(len(d.calls),before)
+   r=self.req(a,typed,C);self.assertEqual(r[0],200);body=json.loads(r[2]);self.assertEqual(body['items'][0]['project_id'],'P32');self.assertFalse(body['execution_authorized']);self.assertNotIn('body_text',body['items'][0])
+   r=self.req(a,attach,C);self.assertEqual(json.loads(r[2])['counts']['unresolved_refs'],1)
+   self.assertEqual(json.loads(self.req(a,inc,C)[2])['status'],'INCREMENT_METADATA_NOT_BOUND')
+   self.assertFalse(any('p34_increment.' in sql for sql,_ in d.calls))
+   d.foreign=True;self.assertEqual(self.req(a,typed,C)[0],503);d.foreign=False
+   d.bound=False;self.assertEqual(self.req(a,typed,C)[0],503);self.assertEqual(json.loads(self.req(a,attach,C)[2])['status'],'ATTACHMENT_METADATA_NOT_BOUND')
+   self.assertEqual(self.req(a,{'action':'logout'},C)[0],200);self.assertEqual(self.req(a,attach,C)[0],401)
+
 if __name__=='__main__':unittest.main()

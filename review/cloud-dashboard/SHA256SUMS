@@ -15,6 +15,11 @@ ab59e21c6c6a08ed7d08d9a2e7fb3bcabfbf6ea35a91b92406fe1630a9ee6f32  ./increment-re
 623237494237d29b6c83e735743f8e09728446ef8da6459438c6dba99d20fe8d  ./increment-reader-transport-v2/test-v2-transport.mjs
 18e9f73a32467005d703563e0bb984e1045eaece282ae1cbd83f6e2706a548dc  ./intelligence-review-v2/schema.sql
 eb4057cedf1febdfc5fd0ecc225be7cf4c756f2b0e3a44268a3a941f7dc14762  ./intelligence-review-v2/test-synthetic.mjs
+04d0df7244d6af6afabcb5d80efc13afe5d92f6dffc90674ebf1364e61973f46  ./multi-capture-v3-review/native-v3-adapter.mjs
+737f0016d2539b4eab939bb095d529c5e4fa4072596594f97890a13e217b71ec  ./multi-capture-v3-review/run-native-v3.sh
+f548e4527deaeee6533236fbbb3c3d6b18be0b29f8eda766fa028aa85c521c02  ./multi-capture-v3-review/schema.review.sql
+a0ec23d7d5fe1434d017027969e614ba68c22a3c1731cacfc19b07270dedc96a  ./multi-capture-v3-review/test-native-race.mjs
+6b81cb05de2a9ecbaa4800181a13c5503f5b3a0bde460716ba4c94ddf3d3c8d7  ./multi-capture-v3-review/test-native.mjs
 572b4237e9c59c301433c282ca6a3ada3aa21a817bb0b297c74de1dbaafd6d12  ./native-fixture-harness/README.md
 526944488e04efd6ca8ccb44bd9cf2130085b6700097055bf4b63cc11e6daaf3  ./native-fixture-harness/native-pg-adapter.mjs
 f4ceca6ac937190678b1bb09445ab29fc87dab9888fc60b43ac7319dad246ab3  ./native-fixture-harness/package-lock.json
