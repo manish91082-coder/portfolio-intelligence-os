@@ -1,0 +1,31 @@
+name: P34 disposable PostgreSQL role review
+on:
+  push:
+    branches: [p34-cloud-dashboard-review-20261226]
+    paths:
+      - 'review/role-commissioning/**'
+      - '.github/workflows/p34-role-commissioning-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  disposable-role:
+    if: github.ref == 'refs/heads/p34-cloud-dashboard-review-20261226'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: review/role-commissioning
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Verify frozen synthetic source
+        run: sha256sum -c SHA256SUMS
+      - name: Check installed PostgreSQL 16+
+        run: |
+          pg_config --version
+          test "$(pg_config --version | sed -E 's/^PostgreSQL ([0-9]+).*/\1/')" -ge 16
+          test -x "$(pg_config --bindir)/initdb"
+      - name: Test disposable socket-only role
+        run: bash run-disposable.sh

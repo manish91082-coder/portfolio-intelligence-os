@@ -1,0 +1,6 @@
+b652678dd0b21ba619e54a8fed8232377241c5ef3a41774c6e89ec86138aff11  ./README.md
+e971b869dcc40f03ce5b86ff87f63c011a6c6ce092f7b83cb5cfb18f86666bb4  ./assert-acl.sql
+4d0fd6754e5f92a5c53b11079a2da0e89fcd3a2694e6be3c97bd68ab8bd50fda  ./disposable-fixture.sql
+69692c1eaf065f68cdd84311b2d35c430d559e5d1e17130914ff0eeb4e51b846  ./role-body.sql
+ad9bafe60781fa4ba67eecd4e70519efe4740b8be2ef4723e0ae362507c91e22  ./rollback-proposal.sql
+fe2a27fb6de04bfb5a50fc62926ccf251f4aff5d91f85f4b32207262c16d3c96  ./run-disposable.sh
