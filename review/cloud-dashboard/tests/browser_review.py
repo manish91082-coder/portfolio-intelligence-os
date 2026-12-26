@@ -26,6 +26,13 @@ def run(browser,width):
     elif op in ('projects','context','decisions','tasks','graph'):
      d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','cluster':'Knowledge','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only'}
      if op=='projects':d['items'].append({'project_id':'P32','name':'Other synthetic','status':'REVIEW','cluster':'Commerce'})
+    elif op=='typed_graph':
+     a=b['args'];assert a['project_id']=='P34'
+     d={'project_id':'P34','execution_authorized':False,'status':'REVIEWED_TYPED_EDGES','projection_as_of':'2026-01-01','offset':a['offset'],'limit':20,'has_more':False,'items':[{'project_id':'P34','to_project_id':'P34','scope':'reviewed_typed_edge','execution_authorized':False,'from_title':'Synthetic project','from_kind':'PROJECT','to_title':'Synthetic conversation','to_kind':'CONVERSATION','edge_kind':'BELONGS_TO','evidence_id':'fixture-evidence','conversation_id':'c','node_id':'project-node','body_sha256':'a'*64,'observed_at':'2026-01-01'}]}
+    elif op=='attachment_summary':d={'scope':'conversation_attachment_metadata','execution_authorized':False,'status':'ATTACHMENT_METADATA_SUMMARY','counts':{'blobs':1,'locators':1,'library_rows':2,'library_unmatched':1,'exact_refs':1,'unresolved_refs':1,'conflict_refs':0}}
+    elif op=='attachment_page':d={'scope':'conversation_attachment_metadata','conversation_id':b['args']['conversation_id'],'execution_authorized':False,'status':'ATTACHMENT_METADATA_PAGE','items':[{'ref_sha':'a'*64,'link_state':'UNRESOLVED','prefix_kind':None,'bytes':None}],'has_more':False}
+    elif op=='increment_summary':d={'scope':'increment_001_metadata','execution_authorized':False,'status':'INCREMENT_METADATA_SUMMARY','counts':{'captures':1,'stable_messages':2,'visible_versions':2,'truncated_versions':1},'v2_reader_status':'NOT_BOUND'}
+    elif op=='increment_page':d={'scope':'increment_001_metadata','conversation_id':b['args']['conversation_id'],'execution_authorized':False,'status':'INCREMENT_METADATA_PAGE','items':[{'message_id':'m','observed_version_sha256':'b'*64,'author_role':'user','source_created_at_ms':100,'representation':'CONNECTOR_VISIBLE_TEXT','connector_truncated':True,'body_utf8_bytes':4}],'has_more':False}
     elif op in ('candidate_review_list','candidate_review_detail'):
      args=b['args'];assert args['project_id']=='P34' and args['kind'] in ('DECISION','TASK')
      base={'project_id':args['project_id'],'kind':args['kind'],'authority':'Historical candidate only','execution_authorized':False,'approval_authorized':False,'current_status':'UNKNOWN','disposition':'PENDING'}
@@ -78,7 +85,7 @@ def run(browser,width):
  page.locator('#portfolio-status').select_option('');assert page.locator('.portfolio-cards article').count()==2
  page.locator('#q').fill('synthetic')
  for b in page.locator('#modules button').all():
-  op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert ('project_evidence_browse' if op=='graph' else 'summary' if op in ('audit','recovery') else op) in state['ops'][count:],op
+  op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert ('project_evidence_browse' if op=='graph' else 'summary' if op in ('audit','recovery') else 'attachment_summary' if op=='documents' else op) in state['ops'][count:],op
  page.locator('[data-op=decisions]').click();page.get_by_text('Recorded next action',exact=True).wait_for();assert page.locator('#panel-state').inner_text()=='ऐतिहासिक रिकॉर्ड'
  page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('Synthetic historical decision candidate',exact=True).wait_for()
  assert 'वर्तमान स्थिति अज्ञात' in page.locator('#out').inner_text()
@@ -115,6 +122,12 @@ def run(browser,width):
  assert state['project_requests'][-1][1]['offset']==20
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
  page.locator('#language').click();page.get_by_text('Next page conversation · 1 sources',exact=True).wait_for();page.locator('#language').click();page.get_by_text('Next page conversation · 1 स्रोत',exact=True).wait_for()
+ page.locator('[data-op=context]').click();page.get_by_role('button',name='टाइप्ड ज्ञान संबंध',exact=True).click();page.get_by_text('BELONGS_TO →',exact=True).wait_for()
+ page.get_by_role('button',name='मंज़ूर मूल स्रोत देखें').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for()
+ page.get_by_role('button',name='उसी टाइप्ड पेज पर लौटें').click();page.get_by_text('BELONGS_TO →',exact=True).wait_for()
+ page.locator('[data-op=documents]').click();page.locator('#metadata-conversation').fill('c');page.get_by_role('button',name='मेटाडेटा देखें').click();page.get_by_text('फाइल की पुष्टि नहीं। कोई डाउनलोड नहीं।',exact=True).wait_for()
+ page.locator('[data-op=conversations]').click();page.get_by_role('button',name='ऐतिहासिक इन्क्रिमेंट मेटाडेटा').click();page.locator('#metadata-conversation').fill('00000000-0000-0000-0000-000000000001');page.get_by_role('button',name='मेटाडेटा देखें').click();page.get_by_text('संदेश सामग्री उपलब्ध नहीं।',exact=True).wait_for()
+ assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
  page.locator('[data-op=agents]').click();page.get_by_text('इस मॉड्यूल का डेटा/सेवा अभी उपलब्ध नहीं। कोई लाइव कार्रवाई संभव नहीं।').wait_for()
  page.locator('[data-op=audit]').click();page.get_by_text('गिनती स्रोत की स्वतंत्र पूर्णता या बैकअप रिस्टोर का प्रमाण नहीं है।').wait_for()
  page.locator('#q').fill('rare-hindi');page.locator('#search-form button').click();page.get_by_role('button',name='आगे खोजें').wait_for();assert len([x for x in state['literal_requests'] if x[0]=='rare-hindi'])==3

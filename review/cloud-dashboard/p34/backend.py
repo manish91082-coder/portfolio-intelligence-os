@@ -4,14 +4,16 @@ class Closed(Exception): pass
 from .project_evidence import project_read,HASH
 from .search_page import literal_page,SEARCH_OPS
 from .candidate_review import OPS as REVIEW_OPS,validate as review_validate,review_read
+from .historical_explorer import OPS as EXPLORER_OPS,check as explorer_check,read as explorer_read
 OPS={'project_evidence_search','project_evidence_browse','project_evidence','summary','projects','context','search','evidence','conversations','conversation','research','science','patents','economics','decisions','tasks','resources','documents','graph','hybrid','agents','automation','audit','recovery'}
-OPS=OPS|REVIEW_OPS
+OPS=OPS|REVIEW_OPS|EXPLORER_OPS
 PROJECT=re.compile(r'P(?:[0-2][0-9]|3[0-4])\Z')
 def exact(v,keys):return type(v) is dict and set(v)==set(keys)
 def string(s,n):return type(s) is str and 0<len(s)<=n and not any(ord(c)<32 for c in s)
 def check(op,args):
  if op not in OPS or type(args) is not dict:raise Closed()
- if op in REVIEW_OPS:review_validate(op,args,PROJECT)
+ if op in EXPLORER_OPS:explorer_check(op,args,PROJECT)
+ elif op in REVIEW_OPS:review_validate(op,args,PROJECT)
  elif op in {'project_evidence_search','project_evidence_browse','project_evidence'}:
   keys=['project_id','q','offset'] if op=='project_evidence_search' else ['project_id','offset'] if op=='project_evidence_browse' else ['project_id','conversation_id','node_id']
   if not exact(args,keys) or not isinstance(args['project_id'],str) or not PROJECT.fullmatch(args['project_id']):raise Closed()
@@ -37,18 +39,21 @@ def integer(v):
  if type(v) is not int or v<0:raise Closed()
  return v
 class Portfolio:
- def __init__(self,connect,source_sha,target,expected_source_project,expected_mapping_sha=None,expected_review_projection_sha=None):
+ def __init__(self,connect,source_sha,target,expected_source_project,expected_mapping_sha=None,expected_review_projection_sha=None,expected_attachment_snapshot_sha=None,expected_increment_fixture_sha=None):
   if not re.fullmatch(r'[0-9a-f]{64}',source_sha or '') or type(target) is not int or target<1:raise Closed()
   if type(expected_source_project) is not str or not re.fullmatch(r'[a-z][a-z0-9-]{1,63}-[0-9]{8}',expected_source_project):raise Closed()
   if expected_mapping_sha is not None and (type(expected_mapping_sha) is not str or not HASH.fullmatch(expected_mapping_sha)):raise Closed()
   if expected_review_projection_sha is not None and (expected_mapping_sha is None or type(expected_review_projection_sha) is not str or not HASH.fullmatch(expected_review_projection_sha)):raise Closed()
   self.expected_review_projection_sha=expected_review_projection_sha
+  for pin in (expected_attachment_snapshot_sha,expected_increment_fixture_sha):
+   if pin is not None and (type(pin) is not str or not HASH.fullmatch(pin)):raise Closed()
+  self.expected_attachment_snapshot_sha,self.expected_increment_fixture_sha=expected_attachment_snapshot_sha,expected_increment_fixture_sha
   self.connect,self.source,self.target,self.expected_source_project,self.expected_mapping_sha=connect,source_sha,target,expected_source_project,expected_mapping_sha
  def read(self,op,args):
   check(op,args)
   with self.connect() as conn:
    with conn.cursor() as cur:
-    cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY" if op in REVIEW_OPS and self.expected_review_projection_sha is not None else "SET TRANSACTION READ ONLY")
+    cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY" if (op in REVIEW_OPS and self.expected_review_projection_sha is not None) or op in EXPLORER_OPS else "SET TRANSACTION READ ONLY")
     cur.execute("SET LOCAL statement_timeout='3000ms'")
     cur.execute("SELECT current_user, current_setting('transaction_read_only')")
     if cur.fetchone()!=('p34_dashboard_reader','on'):raise Closed()
@@ -58,6 +63,7 @@ class Portfolio:
     if cur.fetchall()!=[(self.expected_source_project,self.source)]:raise Closed()
     def rows(sql,params=()):cur.execute(sql,params);return cur.fetchall()
     def recs(rs):return [{'project_id':r[0],**clean_record(r[1])} for r in rs]
+    if op in EXPLORER_OPS:return explorer_read(rows,op,args,self.expected_review_projection_sha,self.expected_mapping_sha,self.source,self.expected_source_project,self.expected_attachment_snapshot_sha,self.expected_increment_fixture_sha)
     if op in REVIEW_OPS:return review_read(rows,op,args,self.expected_review_projection_sha,self.expected_mapping_sha,self.source,self.expected_source_project)
     if op in {'project_evidence_search','project_evidence_browse','project_evidence'}:return project_read(rows,op,args,self.expected_mapping_sha,self.source,self.expected_source_project)
     if op=='summary':

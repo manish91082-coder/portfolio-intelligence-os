@@ -1,7 +1,7 @@
 /** Deterministic DOM-contract harness, not browser/layout proof. Evaluates exact existing app.js in VM. */
 import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
 const exact=new URL('../public/app.js',import.meta.url),src=readFileSync(exact,'utf8');
-assert.equal(createHash('sha256').update(src).digest('hex'),'73a2f53d03e5b6d0cbd1aa48c279227842d73b1d74e2e0622fe9f909a7cefb41');
+assert.equal(createHash('sha256').update(src).digest('hex'),'db96bdbdab7a5c5db07791ac6d34028272386465fdab11aa2652256ccf71093d');
 class Element {
  constructor(tag,id=''){this.tag=tag;this.id=id;this.children=[];this.dataset={};this.attrs={};this.value='';this.hidden=false;this._text='';this.className=''}
  append(...xs){this.children.push(...xs.map(x=>typeof x==='string'?Object.assign(new Element('#text'),{_text:x}):x))}
@@ -37,6 +37,11 @@ async function fetch(url,options){assert.equal(url,'/api/portfolio');const b=JSO
   assert.deepEqual(a,{project_id:'P32',kind:'DECISION',candidate_id:'fixture-candidate'});
   if(mode==='defer')return new Promise(resolve=>{pending=()=>resolve(reply({...base,status:'HISTORICAL_CANDIDATE_DETAIL',items:[{...item,title:'STALE SENTINEL'}]}))});
   return reply({...base,status:'HISTORICAL_CANDIDATE_DETAIL',items:[item]});
+ case 'typed_graph':return reply({project_id:a.project_id,execution_authorized:false,status:'REVIEWED_TYPED_EDGES',projection_as_of:'2026-01-01',items:[{project_id:a.project_id,to_project_id:mode==='foreign'?'P26':a.project_id,scope:'reviewed_typed_edge',execution_authorized:false,from_id:'p',from_kind:'PROJECT',from_title:'Fixture project',to_id:'c',to_kind:'CONVERSATION',to_title:'Fixture conversation',edge_kind:'BELONGS_TO',evidence_id:'e',conversation_id:'c',node_id:'n',body_sha256:'a'.repeat(64),observed_at:'2026-01-01'}],offset:a.offset,limit:20,has_more:false});
+ case 'attachment_summary':return reply({scope:'conversation_attachment_metadata',execution_authorized:false,status:'ATTACHMENT_METADATA_SUMMARY',counts:{blobs:1,locators:1,library_rows:2,library_unmatched:1,exact_refs:1,unresolved_refs:1,conflict_refs:0}});
+ case 'attachment_page':return reply({scope:'conversation_attachment_metadata',conversation_id:a.conversation_id,execution_authorized:false,status:'ATTACHMENT_METADATA_PAGE',items:[{ref_sha:'a'.repeat(64),link_state:'UNRESOLVED',prefix_kind:null,bytes:null}],has_more:false});
+ case 'increment_summary':return reply({scope:'increment_001_metadata',execution_authorized:false,status:'INCREMENT_METADATA_SUMMARY',counts:{captures:1,stable_messages:2,visible_versions:2,truncated_versions:1},v2_reader_status:'NOT_BOUND'});
+ case 'increment_page':return reply({scope:'increment_001_metadata',conversation_id:a.conversation_id,execution_authorized:false,status:'INCREMENT_METADATA_PAGE',items:[{message_id:'m',observed_version_sha256:'b'.repeat(64),author_role:'user',source_created_at_ms:100,representation:'CONNECTOR_VISIBLE_TEXT',connector_truncated:true,body_utf8_bytes:4}],has_more:false,v2_reader_status:'NOT_BOUND'});
  case 'project_evidence':
   assert.deepEqual(a,{project_id:'P32',conversation_id:'c',node_id:'n'});
   return reply({evidence:[{scope:'approved_project',project_id:'P32',conversation_id:'c',node_id:'n',title:'Source',body_text:'Fictional approved original source',hash_verified:true}],authority:'Historical source only'});
@@ -58,5 +63,9 @@ for(const [m,expected] of [['unbound','not separately commissioned'],['empty','N
  mode=m;await run('candidate_review_list',{project_id:'P32',kind:'DECISION',offset:0});assert(text().includes(expected),m);assert.equal(buttons().length,0,m);assert(!text().includes('FOREIGN SENTINEL'));ok(m+' condition contains no actionable detail');
 }
 mode='bound';await run('candidate_review_list',{project_id:'P32',kind:'DECISION',offset:0});mode='defer';const inflight=click('Candidate detail');await settle();assert(pending);await run('projects',{});assert(text().includes('Fictional project'));pending();await inflight;assert(text().includes('Fictional project'));assert(!text().includes('STALE SENTINEL'));ok('deferred candidate response cannot overwrite later navigation');
+mode='bound';await run('typed_graph',{project_id:'P32',offset:0});assert(text().includes('BELONGS_TO'));await click('Open approved original source');assert(text().includes('Fictional approved original source'));await click('Back to same typed page');assert.equal(calls.at(-1).args.offset,0);ok('reviewed same-project typed relation and exact original-source return');
+mode='foreign';await run('typed_graph',{project_id:'P32',offset:0});assert(text().includes('Typed relationship response not verified'));assert.equal(buttons().length,0);ok('foreign typed edge withheld');
+mode='bound';await run('attachment_summary',{});assert(text().includes('Unresolved references: 1'));flatten(get('out')).find(x=>x.id==='metadata-conversation').value='c';await click('View metadata');await settle();assert(text().includes('Unresolved reference')&&text().includes('File unverified. No download.'));assert.equal(buttons().length,1);ok('attachment metadata only, unresolved cannot download');
+await run('increment_summary',{});assert(text().includes('increment 002 reader not bound'));flatten(get('out')).find(x=>x.id==='metadata-conversation').value='00000000-0000-0000-0000-000000000001';await click('View metadata');await settle();assert(text().includes('Truncated capture')&&text().includes('Message content not available'));assert.equal(buttons().length,1);ok('historic v1 metadata only, v2 reader not bound and truncated body absent');
 mode='bound';await run('candidate_review_list',{project_id:'P32',kind:'DECISION',offset:0});mode='defer';const inflight2=click('Candidate detail');await settle();assert(pending);await get('logout').onclick();pending();await inflight2;assert.equal(text(),'');assert.equal(get('workspace').hidden,true);assert(!text().includes('STALE SENTINEL'));ok('logout clears and rejects deferred stale render');
 console.log('TOTAL '+tests+' deterministic exact-app DOM contract checks; no actual browser/layout/host evidence');
