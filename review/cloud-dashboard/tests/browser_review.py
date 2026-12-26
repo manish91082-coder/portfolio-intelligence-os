@@ -23,10 +23,10 @@ def run(browser,width):
    elif op:
     state['ops'].append(op)
     if op=='summary':d={'messages':2,'target_messages':4,'conversations':1,'projects':1,'import_batches':1,'migration_verified_complete':False}
-    elif op in ('projects','context','decisions','tasks','graph'):d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL'}],'authority':'Synthetic historical registry only'}
-    elif op=='project_evidence_search':
+    elif op in ('projects','context','decisions','tasks','graph'):d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only'}
+    elif op in ('project_evidence_search','project_evidence_browse'):
      state['project_requests'].append((op,b['args']));assert b['args']['project_id']=='P34'
-     if b['args']['q']=='wrong-project':d={'status':'NO_APPROVED_MATCH','approved_conversation_mappings':1,'matching_source_ref_occurrences':0,'page_verified_nodes':0,'evidence':[]}
+     if b['args'].get('q')=='wrong-project':d={'status':'NO_APPROVED_MATCH','approved_conversation_mappings':1,'matching_source_ref_occurrences':0,'page_verified_nodes':0,'evidence':[]}
      else:d={'status':'APPROVED_HISTORICAL_MATCHES','approved_conversation_mappings':1,'matching_source_ref_occurrences':2,'page_verified_nodes':1,'evidence':[{'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','decision_status':'APPROVED_PRIMARY','hash_verified':True,'ref_occurrences':2}],'authority':'Historical approved mapping only'}
     elif op=='project_evidence':
      state['project_requests'].append((op,b['args']));assert b['args']=={'project_id':'P34','conversation_id':'c','node_id':'project-node'}
@@ -56,7 +56,12 @@ def run(browser,width):
  page.reload();page.locator('#metrics article').first.wait_for();assert state['auth_actions'].count('signin-code-send')==1
  page.locator('#q').fill('synthetic')
  for b in page.locator('#modules button').all():
-  op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert op in state['ops'][count:],op
+  op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert ('project_evidence_browse' if op=='graph' else 'summary' if op in ('audit','recovery') else op) in state['ops'][count:],op
+ page.locator('[data-op=decisions]').click();page.get_by_text('Recorded next action',exact=True).wait_for();assert page.locator('#panel-state').inner_text()=='ऐतिहासिक रिकॉर्ड'
+ page.locator('[data-op=graph]').click();page.locator('.graph-branch button').wait_for();assert state['project_requests'][-1]==('project_evidence_browse',{'project_id':'P34','offset':0})
+ page.locator('.graph-branch button').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence'
+ page.locator('[data-op=agents]').click();page.get_by_text('इस मॉड्यूल का डेटा/सेवा अभी उपलब्ध नहीं। कोई लाइव कार्रवाई संभव नहीं।').wait_for()
+ page.locator('[data-op=audit]').click();page.get_by_text('गिनती स्रोत की स्वतंत्र पूर्णता या बैकअप रिस्टोर का प्रमाण नहीं है।').wait_for()
  page.locator('#q').fill('rare-hindi');page.locator('#search-form button').click();page.get_by_role('button',name='आगे खोजें').wait_for();assert len([x for x in state['literal_requests'] if x[0]=='rare-hindi'])==3
  assert 'NO_MATCH_IN_THIS_WINDOW' in page.locator('#out').inner_text();page.get_by_role('button',name='आगे खोजें').click();page.get_by_text('Hindi rare match',exact=True).wait_for();assert len([x for x in state['literal_requests'] if x[0]=='rare-hindi'])==4
  assert '12,290' in page.locator('#out').inner_text() or '12290' in page.locator('#out').inner_text()

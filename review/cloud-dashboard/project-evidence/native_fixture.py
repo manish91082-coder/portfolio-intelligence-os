@@ -56,6 +56,9 @@ def main():
  d=search('P01','ERP');assert d['stored_digest_match_candidates']==3 and d['matching_source_ref_occurrences']==4 and d['page_verified_nodes']==2 and d['page_unverified_omitted']==1,d
  assert {r['conversation_id'] for r in d['evidence']}=={'erp','secondary'} and all('body_text' not in r for r in d['evidence'])
  assert {r['ref_occurrences'] for r in d['evidence']}=={1,2}
+ browse=p.read('project_evidence_browse',{'project_id':'P01','offset':0});assert {r['conversation_id'] for r in browse['evidence']}=={'erp','secondary'} and all(r['project_id']=='P01' and 'body_text' not in r for r in browse['evidence']),browse
+ assert p.read('project_evidence_browse',{'project_id':'P01','offset':20})['page_verified_nodes']==0
+ assert Portfolio(reader,S,12,P).read('project_evidence_browse',{'project_id':'P01','offset':0})['status']=='PROJECT_EVIDENCE_NOT_BOUND'
  assert search('P01','crypto strategy')['status']=='NO_APPROVED_MATCH'
  assert search('P02','crypto strategy')['page_verified_nodes']==1
  assert reveal('P01','erp')['evidence'][0]['body_text']=='ERP stock ledger'

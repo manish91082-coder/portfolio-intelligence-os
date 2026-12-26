@@ -86,6 +86,9 @@ class TestApp(unittest.TestCase):
   r=self.req(a,req('P32'),C);self.assertEqual(r[0],200)
   b=json.loads(r[2]);self.assertEqual(b['status'],'APPROVED_HISTORICAL_MATCHES');self.assertEqual(b['evidence'][0]['project_id'],'P32');self.assertNotIn('body_text',b['evidence'][0]);self.assertFalse(b['execution_authorized'])
   self.assertEqual(json.loads(self.req(a,req('P01'),C)[2])['status'],'NO_APPROVED_MATCH')
+  browse={'action':'read','operation':'project_evidence_browse','args':{'project_id':'P32','offset':0}}
+  result=json.loads(self.req(a,browse,C)[2]);self.assertEqual(result['page_verified_nodes'],1);self.assertEqual(result['evidence'][0]['project_id'],'P32')
+  self.assertNotIn('body_text',result['evidence'][0]);self.assertEqual(self.req(a,{**browse,'args':{'project_id':'P32','offset':0,'extra':True}},C)[0],503)
   d.manifest='c'*64
   self.assertEqual(self.req(a,req('P32'),C)[0],503)
   self.assertEqual(self.req(a,{'action':'read','operation':'search','args':{'q':'synthetic'}},C)[0],200)

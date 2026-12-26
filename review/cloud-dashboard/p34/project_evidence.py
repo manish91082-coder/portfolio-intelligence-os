@@ -32,11 +32,13 @@ def project_read(rows,op,args,expected_manifest,source,source_project):
   if len(found)!=1:return {**result,'status':'NO_APPROVED_MATCH'}
   row=verified(found[0],True)
   return {**result,'status':'APPROVED_HISTORICAL_EVIDENCE','evidence':[row]} if row else {**result,'status':'SOURCE_HASH_OR_SIZE_UNVERIFIED','hash_verified':False}
- q=args['q'];offset=args['offset']
+ offset=args['offset']; browse=op=='project_evidence_browse'
+ match_sql=BASE if browse else SEARCH
+ match_params=(project,) if browse else (project,args['q'],args['q'])
  counts=rows('SELECT approved_conversation_mappings FROM p34_project_evidence.approved_mapping_counts WHERE project_id=%s',(project,))
  approved=counts[0][0] if len(counts)==1 else 0
- total,refs=rows('SELECT count(*),coalesce(sum(v.ref_occurrences),0)::bigint'+SEARCH,(project,q,q))[0]
- found=rows(SELECT+SEARCH+' ORDER BY v.conversation_id,v.node_id LIMIT %s OFFSET %s',(project,q,q,PAGE,offset))
+ total,refs=rows('SELECT count(*),coalesce(sum(v.ref_occurrences),0)::bigint'+match_sql,match_params)[0]
+ found=rows(SELECT+match_sql+' ORDER BY v.conversation_id,v.node_id LIMIT %s OFFSET %s',(*match_params,PAGE,offset))
  items=[v for r in found if (v:=verified(r,False)) is not None]
  return {**result,'status':'APPROVED_HISTORICAL_MATCHES' if items else 'NO_APPROVED_MATCH',
   'evidence':items,'approved_conversation_mappings':int(approved),'stored_digest_match_candidates':int(total),
