@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit
 BASE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(BASE))
-BASE_MANIFEST='f84625de22cd128e42ff99400c35bebc854596dd6745f1e97d1d9a39ff6f7145'
+BASE_MANIFEST='c2a4a6807e1d293508cff1cbc63d9fa5115a2fa68b296eb4c9e78359dd79f43e'
 STATIC={'/':('index.html','text/html; charset=utf-8'),'/index.html':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','application/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8')}
 def check_base():
  mf=(BASE/'SHA256SUMS').read_bytes()
@@ -31,7 +31,7 @@ def exact_origin(s,pattern):
 from p34.auth import ManagedOwner,cookie_value,CLEAR,read_json
 from p34.backend import Portfolio,postgres_connector,Closed,string,exact
 from p34.http import handler,respond
-from p34.binding_pins import DATA_PIN_KEYS,review_pins
+from p34.binding_pins import DATA_PIN_KEYS,review_pins,review_connection
 PUBLIC=Path(__file__).resolve().parent/'public-login'
 CSS='text/css; charset=utf-8';HTML='text/html; charset=utf-8';JS='application/javascript; charset=utf-8'
 STATIC_HEADERS={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex,nofollow','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
@@ -98,8 +98,9 @@ def configured(env=os.environ):
   return Bootstrap(origin)
  if env.get('P34_FALLBACK_MODE')!='app-owner-review' or env.get('P34_RUNTIME_MODE')!='owner-test':raise Closed()
  mapping,projection,attachment=review_pins(env)
+ dsn,endpoint=review_connection(env,(mapping,projection,attachment))
  a=ManagedOwner(env['P34_AUTH_BASE'],origin,env['P34_OWNER_USER_ID'],env['P34_AUTH_COOKIE_NAME'],env['P34_OWNER_EMAIL'])
- db=Portfolio(postgres_connector(env['P34_READ_DSN']),env['P34_SOURCE_SHA256'],int(env['P34_TARGET_MESSAGES']),env['P34_EXPECTED_SOURCE_PROJECT_ID'],expected_mapping_sha=mapping,expected_review_projection_sha=projection,expected_attachment_snapshot_sha=attachment)
+ db=Portfolio(postgres_connector(dsn,expected_endpoint=endpoint),env['P34_SOURCE_SHA256'],int(env['P34_TARGET_MESSAGES']),env['P34_EXPECTED_SOURCE_PROJECT_ID'],expected_mapping_sha=mapping,expected_review_projection_sha=projection,expected_attachment_snapshot_sha=attachment)
  return App(origin,a,db)
 def handler_class(app):
  class H(BaseHTTPRequestHandler):

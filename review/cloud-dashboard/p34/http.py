@@ -2,7 +2,7 @@
 import os,json,re
 from .auth import ManagedOwner,VerificationOwner,cookie_value,set_cookie,CLEAR,read_json
 from .backend import Portfolio,postgres_connector,Closed,exact,string
-from .binding_pins import DATA_PIN_KEYS,review_pins
+from .binding_pins import DATA_PIN_KEYS,review_pins,review_connection
 HEADERS={'Cache-Control':'private, no-store','Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"}
 def respond(status,data,cookie=None):return status,{**HEADERS,**({'Set-Cookie':cookie} if cookie else {})},json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
 def handler(method,path,headers,raw,auth,portfolio):
@@ -54,7 +54,9 @@ def configured():
  mode=os.environ['P34_RUNTIME_MODE']
  if mode=='owner-verification' and any(k in os.environ for k in ('P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES','P34_EXPECTED_SOURCE_PROJECT_ID',*DATA_PIN_KEYS)):raise Closed()
  mapping,projection,attachment=review_pins(os.environ)
+ selected=None if mode=='owner-verification' else review_connection(os.environ,(mapping,projection,attachment))
  auth=(VerificationOwner if mode=='owner-verification' else ManagedOwner)(os.environ['P34_AUTH_BASE'],origin,os.environ['P34_OWNER_USER_ID'],os.environ['P34_AUTH_COOKIE_NAME'],os.environ['P34_OWNER_EMAIL'])
  if mode=='owner-verification':return auth,None
- portfolio=Portfolio(postgres_connector(os.environ['P34_READ_DSN']),os.environ['P34_SOURCE_SHA256'],int(os.environ['P34_TARGET_MESSAGES']),os.environ['P34_EXPECTED_SOURCE_PROJECT_ID'],expected_mapping_sha=mapping,expected_review_projection_sha=projection,expected_attachment_snapshot_sha=attachment)
+ dsn,endpoint=selected
+ portfolio=Portfolio(postgres_connector(dsn,expected_endpoint=endpoint),os.environ['P34_SOURCE_SHA256'],int(os.environ['P34_TARGET_MESSAGES']),os.environ['P34_EXPECTED_SOURCE_PROJECT_ID'],expected_mapping_sha=mapping,expected_review_projection_sha=projection,expected_attachment_snapshot_sha=attachment)
  return auth,portfolio

@@ -16,4 +16,16 @@ class TestTLS(unittest.TestCase):
    pg.pq.version.return_value=150000
    with self.assertRaises(Closed):postgres_connector(D)
    pg.connect.assert_not_called()
+
+ def test_isolated_direct_pin_checked_before_connect(self):
+  from test_provider_binding_parity import ISOLATED_DSN,ISOLATED_HOST
+  pg=MagicMock();pg.pq.version.return_value=160000
+  with patch.dict('sys.modules',{'psycopg':pg}):
+   for d,host in [(ISOLATED_DSN,'ep-foreign.neon.tech'),(D,ISOLATED_HOST),(ISOLATED_DSN.replace(ISOLATED_HOST,ISOLATED_HOST.upper()),ISOLATED_HOST),(ISOLATED_DSN.replace(ISOLATED_HOST,'ep-fixture-isolated-pooler.c-1.us-west-2.aws.neon.tech'),'ep-fixture-isolated-pooler.c-1.us-west-2.aws.neon.tech'),(ISOLATED_DSN+'&host=foreign.invalid',ISOLATED_HOST),(ISOLATED_DSN.replace('verify-full','require'),ISOLATED_HOST),(ISOLATED_DSN.replace(':synthetic-only@',':bad@extra@'),ISOLATED_HOST)]:
+    with self.assertRaises(Closed):postgres_connector(d,expected_endpoint=host)
+   pg.connect.assert_not_called()
+   factory=postgres_connector(ISOLATED_DSN,expected_endpoint=ISOLATED_HOST)
+   pg.connect.assert_not_called();factory()
+   pg.connect.assert_called_once_with(ISOLATED_DSN,connect_timeout=5,application_name='p34-dashboard-read',sslmode='verify-full',sslrootcert='system',channel_binding='require')
+
 if __name__=='__main__':unittest.main()

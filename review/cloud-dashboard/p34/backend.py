@@ -91,11 +91,23 @@ class Portfolio:
     if op in {'agents','automation','resources','documents','audit','recovery'}:
      return {'status':'NOT_VERIFIED','execution_authorized':False,'authority':'Private inventory/telemetry/recovery integration not yet bound to cloud adapter; no action available'}
     raise Closed()
-def postgres_connector(dsn):
- # No owner connection or arbitrary URL chosen from browser.
+def dsn_endpoint(dsn,expected_endpoint=None):
+ # Server-only scope check; never allow browser authority or expose malformed DSN values.
  from urllib.parse import urlsplit,parse_qs
+ try:
+  if type(dsn) is not str or not dsn or any(ord(c)<=32 or ord(c)==127 for c in dsn):raise Closed()
+  u=urlsplit(dsn);params=parse_qs(u.query,keep_blank_values=True,strict_parsing=True)
+  if u.scheme not in ('postgresql','postgres') or u.username!='p34_dashboard_reader' or not u.hostname or not u.hostname.endswith('.neon.tech') or u.path!='/portfolio' or u.fragment or not u.password or u.port not in (None,5432) or set(params)-{'sslmode','channel_binding'} or params.get('sslmode')!=['verify-full'] or params.get('channel_binding')!=['require']:raise Closed()
+  if expected_endpoint is not None:
+   # Require exact separately provider-verified direct endpoint, and literal URI authority
+   # agreement (no parser normalization, alternate host, multi-host, encoded hostname or pooler).
+   if type(expected_endpoint) is not str or not re.fullmatch(r'ep-[a-z0-9][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)*\.neon\.tech',expected_endpoint) or len(expected_endpoint)>253 or any(len(x)>63 or x.endswith('-') for x in expected_endpoint.split('.')) or expected_endpoint.split('.')[0].endswith('-pooler'):raise Closed()
+   if u.hostname!=expected_endpoint or u.netloc.count('@')!=1 or u.netloc.rsplit('@',1)[1] not in (expected_endpoint,expected_endpoint+':5432'):raise Closed()
+  return u.hostname
+ except (ValueError,TypeError,UnicodeError):raise Closed() from None
+
+def postgres_connector(dsn,expected_endpoint=None):
+ dsn_endpoint(dsn,expected_endpoint)
  import psycopg
- u=urlsplit(dsn);params=parse_qs(u.query,keep_blank_values=True,strict_parsing=True)
- if u.scheme not in ('postgresql','postgres') or u.username!='p34_dashboard_reader' or not u.hostname or not u.hostname.endswith('.neon.tech') or u.path!='/portfolio' or u.fragment or not u.password or u.port not in (None,5432) or set(params)-{'sslmode','channel_binding'} or params.get('sslmode')!=['verify-full'] or params.get('channel_binding')!=['require']:raise Closed()
  if psycopg.pq.version()<160000:raise Closed()
  return lambda:psycopg.connect(dsn,connect_timeout=5,application_name='p34-dashboard-read',sslmode='verify-full',sslrootcert='system',channel_binding='require')

@@ -1,13 +1,17 @@
 """Vercel+shared Render pin validation and scoped synthetic HTTP reads; no provider calls."""
 import json,os,unittest
 from unittest.mock import patch
-from p34.binding_pins import review_pins,MAPPING_PIN,PROJECTION_PIN,ATTACHMENT_PIN,INCREMENT_PIN
+from p34.binding_pins import review_pins,review_connection,MAPPING_PIN,PROJECTION_PIN,ATTACHMENT_PIN,INCREMENT_PIN,ISOLATED_DSN_KEY,ISOLATED_ENDPOINT_KEY
 from p34.http import configured,handler
 from p34.backend import Closed
 from p34.auth import VerificationOwner,COOKIE
 from test_cloud import Fixture,U,E,H,O,B,C,UP,SOURCE_PROJECT
 from test_historical_explorer import ExplorerDB,P,M,A,I
-ENV={'VERCEL':'1','VERCEL_DEPLOYMENT_ID':'dpl_test','VERCEL_URL':O[8:],'VERCEL_ENV':'preview','VERCEL_TARGET_ENV':'preview','VERCEL_PROJECT_ID':'prj_test','P34_EXPECTED_PROJECT_ID':'prj_test','P34_RUNTIME_MODE':'owner-test','P34_AUTH_BASE':B,'P34_AUTH_COOKIE_NAME':UP,'P34_OWNER_EMAIL':E,'P34_OWNER_USER_ID':U,'P34_READ_DSN':'synthetic-only','P34_SOURCE_SHA256':H,'P34_TARGET_MESSAGES':'2','P34_EXPECTED_SOURCE_PROJECT_ID':SOURCE_PROJECT}
+BASE_DSN='postgresql://p34_dashboard_reader:synthetic-only@ep-fixture-base.c-1.us-west-2.aws.neon.tech/portfolio?sslmode=verify-full&channel_binding=require'
+ISOLATED_HOST='ep-fixture-isolated.c-1.us-west-2.aws.neon.tech'
+ISOLATED_DSN=BASE_DSN.replace('ep-fixture-base.c-1.us-west-2.aws.neon.tech',ISOLATED_HOST)
+ISOLATED={ISOLATED_DSN_KEY:ISOLATED_DSN,ISOLATED_ENDPOINT_KEY:ISOLATED_HOST}
+ENV={'VERCEL':'1','VERCEL_DEPLOYMENT_ID':'dpl_test','VERCEL_URL':O[8:],'VERCEL_ENV':'preview','VERCEL_TARGET_ENV':'preview','VERCEL_PROJECT_ID':'prj_test','P34_EXPECTED_PROJECT_ID':'prj_test','P34_RUNTIME_MODE':'owner-test','P34_AUTH_BASE':B,'P34_AUTH_COOKIE_NAME':UP,'P34_OWNER_EMAIL':E,'P34_OWNER_USER_ID':U,'P34_READ_DSN':BASE_DSN,'P34_SOURCE_SHA256':H,'P34_TARGET_MESSAGES':'2','P34_EXPECTED_SOURCE_PROJECT_ID':SOURCE_PROJECT}
 PAIR={PROJECTION_PIN:P,ATTACHMENT_PIN:A}
 class TestProviderBindingParity(unittest.TestCase):
  def test_shared_exact_pin_matrix(self):
@@ -21,7 +25,7 @@ class TestProviderBindingParity(unittest.TestCase):
   verifier['P34_RUNTIME_MODE']='owner-verification'
   with patch.dict(os.environ,verifier,clear=True),patch('p34.http.postgres_connector',side_effect=AssertionError('DB unavailable in identity mode')) as connector:
    auth,db=configured();self.assertIsInstance(auth,VerificationOwner);self.assertIsNone(db)
-   for key in (MAPPING_PIN,PROJECTION_PIN,ATTACHMENT_PIN,INCREMENT_PIN):
+   for key in (MAPPING_PIN,PROJECTION_PIN,ATTACHMENT_PIN,INCREMENT_PIN,ISOLATED_DSN_KEY,ISOLATED_ENDPOINT_KEY):
     for value in ('',P):
      with patch.dict(os.environ,{key:value}):
       with self.assertRaises(Closed):configured()
@@ -35,8 +39,10 @@ class TestProviderBindingParity(unittest.TestCase):
    self.assertFalse(auth.called);self.assertFalse(connector.called)
  def fixture(self,extra):
   f=Fixture();d=ExplorerDB()
-  with patch.dict(os.environ,{**ENV,**extra},clear=True),patch('p34.http.ManagedOwner',return_value=f.auth),patch('p34.http.postgres_connector',return_value=lambda:d):
+  with patch.dict(os.environ,{**ENV,**extra},clear=True),patch('p34.http.ManagedOwner',return_value=f.auth),patch('p34.http.postgres_connector',return_value=lambda:d) as connector:
    auth,p=configured()
+   if PROJECTION_PIN in extra:connector.assert_called_once_with(ISOLATED_DSN,expected_endpoint=ISOLATED_HOST)
+   else:connector.assert_called_once_with(BASE_DSN,expected_endpoint=None)
   return f,d,auth,p
  def read(self,auth,p,op,args,cookie=C):
   h={'origin':O,'host':O[8:],'content-type':'application/json'}
@@ -48,7 +54,7 @@ class TestProviderBindingParity(unittest.TestCase):
    r=self.read(a,p,op,args);self.assertEqual(r[0],200);self.assertTrue(json.loads(r[2])['status'].endswith('_NOT_BOUND'))
   self.assertFalse(any('p34_intelligence.' in sql or 'p34_attachment_review.' in sql or 'p34_increment.' in sql for sql,_ in d.calls))
  def test_bound_owner_exact_scope_3s_readonly_and_increment_closed(self):
-  f,d,a,p=self.fixture({MAPPING_PIN:M,**PAIR})
+  f,d,a,p=self.fixture({MAPPING_PIN:M,**PAIR,**ISOLATED})
   self.assertEqual((p.expected_review_projection_sha,p.expected_attachment_snapshot_sha,p.expected_increment_fixture_sha),(P,A,None))
   args={'project_id':'P32','offset':0}
   self.assertEqual(self.read(a,p,'typed_graph',args,cookie=None)[0],401);self.assertFalse(d.calls)
@@ -61,4 +67,33 @@ class TestProviderBindingParity(unittest.TestCase):
   d.foreign=True;self.assertEqual(self.read(a,p,'typed_graph',args)[0],503);d.foreign=False
   d.bound=False;self.assertEqual(self.read(a,p,'typed_graph',args)[0],503);self.assertEqual(json.loads(self.read(a,p,'attachment_summary',{})[2])['status'],'ATTACHMENT_METADATA_NOT_BOUND')
   f.active=False;self.assertEqual(self.read(a,p,'attachment_summary',{})[0],401)
+
+ def test_shared_isolated_selector_no_fallback_and_endpoint_match(self):
+  base={'P34_READ_DSN':BASE_DSN}
+  self.assertEqual(review_connection(base,(M,None,None)),(BASE_DSN,None))
+  self.assertEqual(review_connection({**base,**ISOLATED},(M,P,A)),(ISOLATED_DSN,ISOLATED_HOST))
+  self.assertEqual(base['P34_READ_DSN'],BASE_DSN)
+  for env,pins in [
+   ({**base,ISOLATED_DSN_KEY:''},(M,None,None)),({**base,ISOLATED_ENDPOINT_KEY:''},(M,None,None)),
+   (base,(M,P,A)),({**base,ISOLATED_DSN_KEY:ISOLATED_DSN},(M,P,A)),({**base,ISOLATED_ENDPOINT_KEY:ISOLATED_HOST},(M,P,A)),
+   ({**base,**ISOLATED,ISOLATED_DSN_KEY:BASE_DSN},(M,P,A)),({**base,**ISOLATED,'P34_READ_DSN':ISOLATED_DSN},(M,P,A)),
+   ({**base,**ISOLATED,'P34_READ_DSN':ISOLATED_DSN.replace('ep-fixture-isolated.','ep-fixture-isolated-pooler.')},(M,P,A)),
+   ({**base,**ISOLATED,ISOLATED_ENDPOINT_KEY:'ep-foreign.neon.tech'},(M,P,A)),
+   ({**base,**ISOLATED,ISOLATED_DSN_KEY:ISOLATED_DSN.replace('p34_dashboard_reader','owner')},(M,P,A)),
+   ({**base,**ISOLATED,ISOLATED_DSN_KEY:ISOLATED_DSN.replace('/portfolio','/other')},(M,P,A)),
+   ({**base,**ISOLATED,ISOLATED_DSN_KEY:ISOLATED_DSN.replace('verify-full','require')},(M,P,A)),
+   ({**base,**ISOLATED,ISOLATED_DSN_KEY:ISOLATED_DSN.replace('channel_binding=require','channel_binding=prefer')},(M,P,A)),
+   ({**base,**ISOLATED,ISOLATED_DSN_KEY:ISOLATED_DSN+'&host=foreign.invalid'},(M,P,A)),
+   ({**base,**ISOLATED,ISOLATED_DSN_KEY:ISOLATED_DSN.replace(ISOLATED_HOST,ISOLATED_HOST.upper())},(M,P,A)),
+   ({**base,**ISOLATED,ISOLATED_DSN_KEY:ISOLATED_DSN.replace(ISOLATED_HOST,'ep-fixture-isolated-pooler.c-1.us-west-2.aws.neon.tech'),ISOLATED_ENDPOINT_KEY:'ep-fixture-isolated-pooler.c-1.us-west-2.aws.neon.tech'},(M,P,A)),
+   ({**ISOLATED},(M,P,A)),({**base,**ISOLATED},(M,None,None))
+  ]:
+   with self.assertRaises(Closed):review_connection(env,pins)
+ def test_invalid_isolated_config_never_constructs_auth_or_db(self):
+  with patch('p34.http.ManagedOwner') as auth,patch('p34.http.postgres_connector') as connector:
+   for extra in ({ISOLATED_DSN_KEY:''},{ISOLATED_ENDPOINT_KEY:''},{MAPPING_PIN:M,**PAIR}, {MAPPING_PIN:M,**PAIR,**ISOLATED,ISOLATED_ENDPOINT_KEY:'ep-foreign.neon.tech'},{MAPPING_PIN:M,**PAIR,**ISOLATED,ISOLATED_DSN_KEY:BASE_DSN}):
+    with patch.dict(os.environ,{**ENV,**extra},clear=True):
+     with self.assertRaises(Closed):configured()
+   self.assertFalse(auth.called);self.assertFalse(connector.called)
+
 if __name__=='__main__':unittest.main()
