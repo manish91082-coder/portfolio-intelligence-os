@@ -1,0 +1,62 @@
+/** Deterministic DOM-contract harness, not browser/layout proof. Evaluates exact existing app.js in VM. */
+import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
+const exact=new URL('../public/app.js',import.meta.url),src=readFileSync(exact,'utf8');
+assert.equal(createHash('sha256').update(src).digest('hex'),'73a2f53d03e5b6d0cbd1aa48c279227842d73b1d74e2e0622fe9f909a7cefb41');
+class Element {
+ constructor(tag,id=''){this.tag=tag;this.id=id;this.children=[];this.dataset={};this.attrs={};this.value='';this.hidden=false;this._text='';this.className=''}
+ append(...xs){this.children.push(...xs.map(x=>typeof x==='string'?Object.assign(new Element('#text'),{_text:x}):x))}
+ prepend(...xs){this.children.unshift(...xs)}
+ replaceChildren(...xs){this._text='';this.children=[];this.append(...xs)}
+ set textContent(s){this._text=String(s);this.children=[]}
+ get textContent(){return this._text+this.children.map(c=>c.textContent).join('')}
+ setAttribute(k,v){this.attrs[k]=String(v)}
+ focus(){}
+ reportValidity(){return true}
+ querySelectorAll(selector){return flatten(this).filter(x=>selector==='button'?x.tag==='button':selector==='details'?x.tag==='details':false)}
+}
+function flatten(x){return [x,...x.children.flatMap(flatten)]}
+const ids=new Map(),get=id=>{if(!ids.has(id))ids.set(id,new Element('div',id));return ids.get(id)};
+const document={getElementById:get,createElement:t=>new Element(t),createTextNode:t=>Object.assign(new Element('#text'),{_text:String(t)}),documentElement:new Element('html'),querySelectorAll:()=>[],addEventListener:()=>{},hidden:false};
+const window={addEventListener:()=>{}},calls=[];let owner=false,mode='bound',pending=null;
+const base={project_id:'P32',kind:'DECISION',authority:'Historical candidate only',execution_authorized:false,approval_authorized:false,current_status:'UNKNOWN',disposition:'PENDING'};
+const item={...base,candidate_id:'fixture-candidate',title:'Fictional historical candidate',observed_at:'2026-01-01T00:00:00+00:00',scope:'historical_candidate',review_state:'CANDIDATE',evidence_id:'fixture-evidence',conversation_id:'c',node_id:'n',body_sha256:'a'.repeat(64),excerpt_sha256:'b'.repeat(64)};
+const reply=(payload,status=200)=>({status,ok:status===200,json:async()=>payload});
+async function fetch(url,options){assert.equal(url,'/api/portfolio');const b=JSON.parse(options.body);calls.push(b);if(b.action==='session')return owner?reply({status:'AUTHENTICATED'}):reply({},401);if(!owner)return reply({},401);if(b.action==='logout'){owner=false;return reply({status:'SIGNED_OUT'})}
+ const a=b.args||{};switch(b.operation){
+ case 'decisions':case 'tasks':return reply({items:[{project_id:'P32',name:'Fictional project',status:'Historical',next_action:'Recorded only'}],authority:'Historical registry only'});
+ case 'projects':return reply({items:[{project_id:'P32',name:'Fictional project',status:'Historical',cluster:'Fixture'}],authority:'Historical registry only'});
+ case 'candidate_review_list':{
+  const root={...base,kind:a.kind};
+  if(mode==='unbound')return reply({...root,status:'CANDIDATE_REVIEW_NOT_BOUND',items:[]});
+  if(mode==='empty')return reply({...root,status:'NO_HISTORICAL_CANDIDATE',items:[]});
+  if(mode==='foreign')return reply({...root,status:'HISTORICAL_CANDIDATES',items:[{...item,project_id:'P26',title:'FOREIGN SENTINEL'}]});
+  if(mode==='authority')return reply({...root,status:'HISTORICAL_CANDIDATES',execution_authorized:true,items:[item]});
+  return reply({...root,status:'HISTORICAL_CANDIDATES',items:[{...item,kind:a.kind}],offset:a.offset,limit:20,has_more:false});
+ }
+ case 'candidate_review_detail':
+  assert.deepEqual(a,{project_id:'P32',kind:'DECISION',candidate_id:'fixture-candidate'});
+  if(mode==='defer')return new Promise(resolve=>{pending=()=>resolve(reply({...base,status:'HISTORICAL_CANDIDATE_DETAIL',items:[{...item,title:'STALE SENTINEL'}]}))});
+  return reply({...base,status:'HISTORICAL_CANDIDATE_DETAIL',items:[item]});
+ case 'project_evidence':
+  assert.deepEqual(a,{project_id:'P32',conversation_id:'c',node_id:'n'});
+  return reply({evidence:[{scope:'approved_project',project_id:'P32',conversation_id:'c',node_id:'n',title:'Source',body_text:'Fictional approved original source',hash_verified:true}],authority:'Historical source only'});
+ default:throw Error('Unexpected fixture route '+b.operation);
+ }}
+const ctx=vm.createContext({document,window,fetch,console,JSON,Map,Set,Error,String,Number,Array});
+vm.runInContext(src,ctx);await new Promise(resolve=>setImmediate(resolve));
+const run=(op,args)=>vm.runInContext('run('+JSON.stringify(op)+','+JSON.stringify(args)+')',ctx);
+const text=()=>get('out').textContent,buttons=()=>flatten(get('out')).filter(x=>x.tag==='button');
+function click(label){const b=buttons().find(x=>x.textContent===label);assert(b,'missing button: '+label);return b.onclick()}
+const settle=()=>new Promise(resolve=>setImmediate(resolve));let tests=0;function ok(s){tests++;console.log('PASS '+s)}
+owner=true;vm.runInContext("active=true;lang='en'",ctx);
+await run('decisions',{project_id:'P32'});assert(text().includes('Recorded only'));await click('Historical review queue');
+assert(text().includes('Fictional historical candidate'));assert(text().includes('Current status unknown'));assert.equal(buttons().length,1);assert.equal(calls.at(-1).operation,'candidate_review_list');ok('registry-to-candidate scoped route and pending/unknown status');
+await click('Candidate detail');assert(text().includes('2026-01-01'));assert(text().includes('a'.repeat(64)));assert.deepEqual(buttons().map(x=>x.textContent),['Open approved original source','Back to review queue']);ok('read-only candidate detail, historical date and exact provenance; no approve/execute controls');
+await click('Open approved original source');assert(text().includes('Fictional approved original source'));assert.equal(calls.at(-1).operation,'project_evidence');ok('explicit source reveal with exact project/conversation/node');
+await run('candidate_review_list',{project_id:'P32',kind:'DECISION',offset:0});await click('Candidate detail');await click('Back to review queue');assert.equal(calls.at(-1).args.offset,0);ok('return to exact review queue offset');
+for(const [m,expected] of [['unbound','not separately commissioned'],['empty','No historical candidate'],['foreign','Review response not verified'],['authority','Review response not verified']]){
+ mode=m;await run('candidate_review_list',{project_id:'P32',kind:'DECISION',offset:0});assert(text().includes(expected),m);assert.equal(buttons().length,0,m);assert(!text().includes('FOREIGN SENTINEL'));ok(m+' condition contains no actionable detail');
+}
+mode='bound';await run('candidate_review_list',{project_id:'P32',kind:'DECISION',offset:0});mode='defer';const inflight=click('Candidate detail');await settle();assert(pending);await run('projects',{});assert(text().includes('Fictional project'));pending();await inflight;assert(text().includes('Fictional project'));assert(!text().includes('STALE SENTINEL'));ok('deferred candidate response cannot overwrite later navigation');
+mode='bound';await run('candidate_review_list',{project_id:'P32',kind:'DECISION',offset:0});mode='defer';const inflight2=click('Candidate detail');await settle();assert(pending);await get('logout').onclick();pending();await inflight2;assert.equal(text(),'');assert.equal(get('workspace').hidden,true);assert(!text().includes('STALE SENTINEL'));ok('logout clears and rejects deferred stale render');
+console.log('TOTAL '+tests+' deterministic exact-app DOM contract checks; no actual browser/layout/host evidence');

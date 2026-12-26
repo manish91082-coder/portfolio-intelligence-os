@@ -1,4 +1,4 @@
-name: P34 owner review UI
+name: P34 owner review UI and isolated native fixtures
 on:
   push:
     branches: [p34-render-owner-review-20261226]
@@ -47,7 +47,60 @@ jobs:
           node --check public/owner-verification.js
           node --check render-fallback/public-login/login.js
           node tests/test_graph_scope.mjs
+          node tests/test_candidate_dom.mjs
       - name: Install Chromium headless shell
         run: python -m playwright install --with-deps chromium --only-shell
       - name: Synthetic owner UI on desktop and mobile
         run: python tests/browser_review.py
+
+  native-pg17:
+    if: github.ref == 'refs/heads/p34-render-owner-review-20261226'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: review/cloud-dashboard
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - name: Verify reviewed fixture source
+        run: |
+          sha256sum -c SHA256SUMS
+          bash -n native-fixture-harness/run-native-fixtures.sh
+          node --check native-fixture-harness/native-pg-adapter.mjs
+          node --check attachment-pg-review/test-local.mjs
+          node --check intelligence-review-v2/test-synthetic.mjs
+      - name: Install exact generic test dependencies
+        working-directory: review/cloud-dashboard/native-fixture-harness
+        run: npm ci --ignore-scripts --omit=optional --no-audit --no-fund
+      - name: Pull exact reviewed official PostgreSQL image
+        env:
+          POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+        run: docker pull "$POSTGRES_IMAGE"
+      - name: Run exact PostgreSQL 17.12 native synthetic fixtures with no network
+        env:
+          POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_BIN=$(readlink -f "$(command -v node)")
+          test -x "$NODE_BIN"
+          test "$(node --version)" = v24.13.0
+          test "$(node -p 'require("./native-fixture-harness/node_modules/pg/package.json").version')" = 8.23.1
+          test -f native-fixture-harness/node_modules/pg/lib/index.js
+          # No external env, credentials, published ports, host socket, or container network.
+          docker run --rm --pull never --network none --user postgres --read-only \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nodev,nosuid,size=256m,mode=1777 \
+            --mount "type=bind,source=$PWD,target=/review,readonly" \
+            --mount "type=bind,source=$NODE_BIN,target=/usr/local/bin/node,readonly" \
+            --env HOME=/tmp --env P34_PG_BIN=/usr/lib/postgresql/17/bin \
+            --env P34_NATIVE_PG_MODULE=/review/native-fixture-harness/node_modules/pg/lib/index.js \
+            --env P34_ATTACHMENT_REVIEW_DIR=/review/attachment-pg-review \
+            --env P34_INTELLIGENCE_REVIEW_DIR=/review/intelligence-review-v2 \
+            --entrypoint /bin/bash "$POSTGRES_IMAGE" \
+            -ec 'test "$(node --version)" = v24.13.0; bash /review/native-fixture-harness/run-native-fixtures.sh'

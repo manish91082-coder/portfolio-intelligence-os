@@ -26,6 +26,17 @@ def run(browser,width):
     elif op in ('projects','context','decisions','tasks','graph'):
      d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','cluster':'Knowledge','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only'}
      if op=='projects':d['items'].append({'project_id':'P32','name':'Other synthetic','status':'REVIEW','cluster':'Commerce'})
+    elif op in ('candidate_review_list','candidate_review_detail'):
+     args=b['args'];assert args['project_id']=='P34' and args['kind'] in ('DECISION','TASK')
+     base={'project_id':args['project_id'],'kind':args['kind'],'authority':'Historical candidate only','execution_authorized':False,'approval_authorized':False,'current_status':'UNKNOWN','disposition':'PENDING'}
+     item={**base,'candidate_id':'fixture-candidate','title':'Synthetic historical decision candidate','observed_at':'2026-01-01T00:00:00+00:00','scope':'historical_candidate','review_state':'CANDIDATE','evidence_id':'fixture-evidence','conversation_id':'c','node_id':'project-node','body_sha256':'a'*64,'excerpt_sha256':'b'*64}
+     if args['kind']=='TASK':d={**base,'status':'CANDIDATE_REVIEW_NOT_BOUND','items':[]}
+     elif state.get('empty_candidate'):d={**base,'status':'NO_HISTORICAL_CANDIDATE','items':[]}
+     elif op=='candidate_review_list':d={**base,'status':'HISTORICAL_CANDIDATES','items':[item],'offset':args['offset'],'limit':20,'has_more':False,'projection_as_of':'2026-01-01T00:00:00+00:00'}
+     else:
+      assert args['candidate_id']=='fixture-candidate'
+      d={**base,'status':'HISTORICAL_CANDIDATE_DETAIL','items':[item],'projection_as_of':'2026-01-01T00:00:00+00:00'}
+      if state.pop('defer_candidate',False):state['deferred_candidate']=(r,d);return
     elif op in ('project_evidence_search','project_evidence_browse'):
      state['project_requests'].append((op,b['args']));assert b['args']['project_id']=='P34'
      if op=='project_evidence_browse':
@@ -69,6 +80,23 @@ def run(browser,width):
  for b in page.locator('#modules button').all():
   op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert ('project_evidence_browse' if op=='graph' else 'summary' if op in ('audit','recovery') else op) in state['ops'][count:],op
  page.locator('[data-op=decisions]').click();page.get_by_text('Recorded next action',exact=True).wait_for();assert page.locator('#panel-state').inner_text()=='ऐतिहासिक रिकॉर्ड'
+ page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('Synthetic historical decision candidate',exact=True).wait_for()
+ assert 'वर्तमान स्थिति अज्ञात' in page.locator('#out').inner_text()
+ page.get_by_role('button',name='उम्मीदवार विवरण').click();page.get_by_text('उम्मीदवार आईडी:',exact=True).wait_for()
+ assert '2026-01-01' in page.locator('#out').inner_text() and 'a'*64 in page.locator('#out').inner_text()
+ assert page.locator('#out button').count()==2
+ page.get_by_role('button',name='मंज़ूर मूल स्रोत देखें').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for()
+ page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_role('button',name='उम्मीदवार विवरण').wait_for()
+ state['defer_candidate']=True;page.get_by_role('button',name='उम्मीदवार विवरण').click()
+ for _ in range(100):
+  if 'deferred_candidate' in state:break
+  page.wait_for_timeout(20)
+ assert 'deferred_candidate' in state
+ page.locator('[data-op=projects]').click();page.locator('#portfolio-filter').wait_for()
+ pending,resp=state.pop('deferred_candidate');pending.fulfill(status=200,json=resp);page.wait_for_timeout(150);assert page.locator('#portfolio-filter').count()==1;assert 'Synthetic historical decision candidate' not in page.locator('#out').inner_text()
+ page.locator('[data-op=tasks]').click();page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('निजी उम्मीदवार प्रोजेक्शन अभी अलग से मंज़ूर/कनेक्ट नहीं है।',exact=True).wait_for()
+ assert page.locator('#out button').count()==0
+ state['empty_candidate']=True;page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('इस प्रोजेक्ट और प्रकार में कोई ऐतिहासिक उम्मीदवार नहीं मिला।',exact=True).wait_for();state['empty_candidate']=False
  page.locator('[data-op=graph]').click();page.locator('.graph-branch button').first.wait_for();assert state['project_requests'][-1]==('project_evidence_browse',{'project_id':'P34','offset':0})
  assert page.locator('.graph-branch button').count()==2
  assert 'Foreign prohibited' not in page.locator('#out').inner_text() and 'Bad hash prohibited' not in page.locator('#out').inner_text()

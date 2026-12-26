@@ -1,0 +1,91 @@
+
+import {readFileSync} from "node:fs";
+const {PGlite}=await import(process.env.P34_PGLITE_MODULE||"@electric-sql/pglite");
+const SCHEMA=readFileSync(new URL("./schema.sql",import.meta.url),"utf8");
+import assert from "node:assert/strict";import {createHash} from "node:crypto";
+const d=new PGlite();const h=x=>createHash('sha256').update(x).digest('hex'),A='a'.repeat(64),B='b'.repeat(64),C='c'.repeat(64),D='d'.repeat(64),E='e'.repeat(64),F='f'.repeat(64);let checks=0;
+const q=async(s,p=[])=> (await d.query(s,p)).rows, n=async(s,p=[])=>Number((await q(s,p))[0].n),ok=(name)=>{checks++;console.log('PASS '+name)},deny=async(s,p=[],pattern)=>{await assert.rejects(()=>q(s,p),pattern);checks++}
+try {
+await d.exec("CREATE SCHEMA p34; CREATE SCHEMA p34_project_evidence; CREATE TABLE p34.runtime_identity(singleton bool,project_id text,source_sha256 text);CREATE TABLE p34.project_registry(project_id text);CREATE TABLE p34_project_evidence.manifest(singleton bool,source_project_id text,source_archive_sha256 text,mapping_manifest_sha256 text);CREATE TABLE p34.messages(conversation_id text,node_id text,author_role text,body_sha256 text,body_text text);CREATE TABLE p34_project_evidence.approved_nodes(project_id text,conversation_id text,node_id text,author_role text,body_sha256 text,decision_status text,occurrence_sha256 text,decision_sha256 text,source_pack_sha256 text,source_shard_sha256 text,ref_occurrences int);CREATE ROLE p34_fixture_reader NOLOGIN;");
+await d.exec(SCHEMA);
+await q("INSERT INTO p34.runtime_identity VALUES(true,'fictional-source-12345678',$1)",[A]);
+await q("INSERT INTO p34_project_evidence.manifest VALUES(true,'fictional-source-12345678',$1,$2)",[A,B]);
+await q("INSERT INTO p34.project_registry VALUES('P01'),('P02')");
+await q("INSERT INTO p34_intelligence.manifest VALUES(true,'fictional-source-12345678',$1,$2,'p34-typed-v1','2027-02-15T00:00Z')",[A,B]);
+await q("INSERT INTO p34_intelligence.project VALUES('P01','Fictional Alpha'),('P02','Fictional Beta')");
+await deny("INSERT INTO p34_intelligence.project VALUES('P03','Missing')",[],/unknown project/);
+await q("INSERT INTO p34.messages VALUES('fictional-conv','n1','user',$1,'Synthetic owner fixture')",[h('Synthetic owner fixture')]);
+await q("INSERT INTO p34.messages VALUES('fictional-conv','n2','user',$1,'Synthetic historical fixture')",[h('Synthetic historical fixture')]);
+for(const [p,id,body] of [['P01','n1','Synthetic owner fixture'],['P01','n2','Synthetic historical fixture'],['P02','n2','Synthetic historical fixture']]) await q("INSERT INTO p34_project_evidence.approved_nodes VALUES($1,'fictional-conv',$2,'user',$3,'APPROVED_PRIMARY',$4,$5,$6,$7,1)",[p,id,h(body),C,D,E,F]);
+const insEvidence="INSERT INTO p34_intelligence.evidence VALUES($1,$2,'fictional-conv',$3,$4,$5,$6,$7,$8,1,$9,$10,$11,'2027-01-01T00:00Z')";
+const ev=(p,id,node,body,sc,dig=h(body))=>[p,id,node,h(body),C,D,E,F,body.length,dig,sc];
+await q(insEvidence,ev('P01','E1','n1','Synthetic owner fixture','OWNER_STATEMENT'));
+await q(insEvidence,ev('P01','E2','n2','Synthetic historical fixture','HISTORICAL_REPORT'));
+await q(insEvidence,ev('P02','E2','n2','Synthetic historical fixture','HISTORICAL_REPORT'));
+await deny(insEvidence,ev('P02','BAD','n1','Synthetic owner fixture','OWNER_STATEMENT'),/evidence binding invalid/);
+await deny(insEvidence,ev('P01','BAD','n2','Synthetic historical fixture','HISTORICAL_REPORT',A),/evidence binding invalid/);
+const ent="INSERT INTO p34_intelligence.entity VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)";
+const add=(p,id,kind,key,rev,review,evidence,from,to=null)=>q(ent,[p,id,kind,key,rev,id,review,evidence,from,to]);
+const jan='2027-01-01T00:00Z',feb='2027-02-01T00:00Z';
+await add('P01','D1','DECISION','threshold',1,'REVIEWED','E1',jan,feb);
+await add('P01','D2','DECISION','threshold',2,'REVIEWED','E1',feb);
+await add('P01','D3','DECISION','threshold',3,'CANDIDATE','E2',feb);
+await q("INSERT INTO p34_intelligence.decision VALUES('P01','D1','ACCEPTED',true),('P01','D2','ACCEPTED',true),('P01','D3','PENDING',false)");
+await deny("INSERT INTO p34_intelligence.decision VALUES('P01','D3','ACCEPTED',true)",[],/owner authority/);
+await add('P01','T1','TASK','task1',1,'REVIEWED','E1',feb);
+await add('P01','T2','TASK','task2',1,'REVIEWED','E1',feb);
+await add('P01','T3','TASK','task3',1,'REVIEWED','E1',feb);
+await add('P01','T4','TASK','task4',1,'REVIEWED','E1',feb);
+await add('P01','T5','TASK','task5',1,'REVIEWED','E1','2027-03-01T00:00Z');
+await add('P01','D4','DECISION','future-threshold',1,'REVIEWED','E1','2027-03-01T00:00Z');
+await q("INSERT INTO p34_intelligence.decision VALUES('P01','D4','ACCEPTED',true)");
+await q("INSERT INTO p34_intelligence.task VALUES('P01','T1','OPEN','Review synthetic dependency','NONE',null),('P01','T2','OPEN','Test','NONE',null),('P01','T3','OPEN','Review','OWNER',null),('P01','T4','OPEN','Future dependency','NONE',null),('P01','T5','OPEN','Future task','NONE',null)");
+for(const [p,id,rev,review,evid,from,to,value] of [
+ ['P01','C1',1,'REVIEWED','E1',jan,feb,'30'],['P01','C2',2,'REVIEWED','E1',feb,null,'40'],
+ ['P01','C3',3,'CANDIDATE','E2',feb,null,'35'],['P02','C1',1,'REVIEWED','E2',feb,null,'40']]){
+ await add(p,id,'CLAIM','threshold',rev,review,evid,from,to);
+ await q("INSERT INTO p34_intelligence.claim VALUES($1,$2,'threshold','equals','test','units',$3)",[p,id,value]);
+}
+const edge="INSERT INTO p34_intelligence.edge VALUES($1,$2,$3,$4,$5,$6,$7)";
+await q(edge,['P01','D2','P01','D1','SUPERSEDES','E1','REVIEWED']);
+await q(edge,['P01','T1','P01','T2','DEPENDS_ON','E1','REVIEWED']);
+await q(edge,['P01','T2','P01','D2','DEPENDS_ON','E1','REVIEWED']);
+await deny(edge,['P01','T2','P01','T1','DEPENDS_ON','E1','REVIEWED'],/dependency cycle/);
+await deny(edge,['P01','T1','P02','C1','SUPPORTS','E1','REVIEWED'],/check constraint/);
+await deny(edge,['P01','D2','P01','D3','SUPPORTS','E1','REVIEWED'],/reviewed edge requires/);
+await q(edge,['P01','C2','P02','C1','RELATED_TO','E1','REVIEWED']);
+await q(edge,['P01','T4','P01','D4','DEPENDS_ON','E1','REVIEWED']);
+await q(edge,['P01','D2','P01','D3','SUPPORTS','E1','CANDIDATE']);
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_manifest"),0);ok('unsealed default closed');
+await deny("INSERT INTO p34_intelligence.seal VALUES(true,$1)",[A],/projection seal invalid/);
+const digest=(await q("SELECT p34_intelligence.projection_digest() d"))[0].d;
+await q("INSERT INTO p34_intelligence.seal VALUES(true,$1)",[digest]);
+await d.exec("GRANT USAGE ON SCHEMA p34_intelligence TO p34_fixture_reader;GRANT SELECT ON p34_intelligence.v_manifest,p34_intelligence.v_projects,p34_intelligence.v_entities,p34_intelligence.v_evidence,p34_intelligence.v_edges,p34_intelligence.v_decisions,p34_intelligence.v_tasks,p34_intelligence.v_contradictions,p34_intelligence.v_review_queue,p34_intelligence.v_review_edges TO p34_fixture_reader;SET ROLE p34_fixture_reader;");
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_projects"),2);
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_entities WHERE project_id='P01' AND review_state='CANDIDATE'"),0);
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_review_queue"),2);assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_review_edges"),1);ok('candidate edge remains review-only');
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_contradictions"),1);
+assert.equal((await q("SELECT left_id,right_id FROM p34_intelligence.v_contradictions"))[0].left_id,'C2');
+assert.deepEqual(await q("SELECT id,blocked FROM p34_intelligence.v_tasks ORDER BY id"),[{id:'T1',blocked:true},{id:'T2',blocked:false},{id:'T3',blocked:true},{id:'T4',blocked:true},{id:'T5',blocked:true}]);
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_decisions WHERE valid_from<=$1 AND (valid_to IS NULL OR valid_to>$1)",[jan]),1);
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_decisions WHERE valid_from<=$1 AND (valid_to IS NULL OR valid_to>$1)",[feb]),1);
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_edges WHERE project_id<>to_project_id AND kind='RELATED_TO'"),1);
+ok('sealed distinct views, task gates, temporal contradiction and scoped relation');
+await deny("SELECT * FROM p34_intelligence.evidence",[],/permission denied/);
+await deny("SELECT * FROM p34.messages",[],/permission denied/);
+await deny("SELECT p34_intelligence.projection_digest()",[],/permission denied/);
+await deny("UPDATE p34_intelligence.entity SET title='tamper'",[],/permission denied/);
+await d.exec("RESET ROLE;");
+await deny("DELETE FROM p34_intelligence.entity",[],/immutable projection/);
+await deny("TRUNCATE p34_intelligence.edge",[],/immutable projection/);
+await deny("INSERT INTO p34_intelligence.project VALUES('P01','new')",[],/immutable projection/);
+await q("UPDATE p34.messages SET body_text='tampered' WHERE node_id='n2'");
+await d.exec("SET ROLE p34_fixture_reader");
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_manifest"),0);assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_projects"),0);ok('tampered source closes all projected views');
+await d.exec("RESET ROLE");
+await q("UPDATE p34.messages SET body_text='Synthetic historical fixture' WHERE node_id='n2'");
+await q("UPDATE p34_project_evidence.manifest SET mapping_manifest_sha256=$1",[D]);
+await d.exec("SET ROLE p34_fixture_reader");
+assert.equal(await n("SELECT count(*) n FROM p34_intelligence.v_manifest"),0);ok('wrong mapping manifest closes all projected views');
+console.log('TOTAL '+checks+' checks; PGlite in-memory fictional fixture only');
+}catch(e){console.error(e.message,e.detail,e.where);process.exitCode=1}finally{await d.close()}

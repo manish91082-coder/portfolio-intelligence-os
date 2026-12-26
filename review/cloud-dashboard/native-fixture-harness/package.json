@@ -1,0 +1,7 @@
+{
+  "name": "p34-disposable-pg17-fixtures",
+  "private": true,
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}
