@@ -72,7 +72,7 @@ class ManagedOwner:
    x=read_json(raw);u=x['user'];s=x['session']
    from datetime import datetime
    expiry=datetime.fromisoformat(s['expiresAt'].replace('Z','+00:00')).timestamp()
-   if u.get('id')!=self.owner or u.get('emailVerified') is not True or u.get('banned') is True or u.get('isAnonymous') is True or s.get('userId')!=self.owner or type(s.get('id')) is not str or not s['id'] or expiry<=self.clock():return False
+   if u.get('id')!=self.owner or not isinstance(u.get('email'),str) or u['email'].casefold()!=self.owner_email or u.get('emailVerified') is not True or u.get('banned') is True or u.get('isAnonymous') is True or s.get('userId')!=self.owner or type(s.get('id')) is not str or not s['id'] or expiry<=self.clock():return False
    self.verify_jwt(pick(h,'set-auth-jwt'));return True
   except Exception:return False
  def login(self,email,password):
@@ -92,3 +92,19 @@ class ManagedOwner:
   if status!=200 or read_json(raw).get('success') is not True:return False
   status,h,raw=self.request('/get-session?disableCookieCache=true',cookie=c)
   return status==401 or status==200 and read_json(raw) is None
+
+class VerificationOwner(ManagedOwner):
+ """Only explicit existing-owner email verification; no signup, reset, or OTP sign-in."""
+ def verification(self,email,otp=None):
+  if type(email) is not str or email.casefold()!=self.owner_email:return False
+  if otp is None:
+   status,h,raw=self.request('/email-otp/send-verification-otp','POST',{'email':self.owner_email,'type':'email-verification'})
+   try:return status==200 and read_json(raw).get('success') is True
+   except Exception:return False
+  if type(otp) is not str or not re.fullmatch(r'[0-9]{6}',otp):return False
+  status,h,raw=self.request('/email-otp/verify-email','POST',{'email':self.owner_email,'otp':otp})
+  # Ignore upstream response tokens and cookies. Email verification is not sign-in.
+  try:
+   d=read_json(raw)
+   return status==200 and isinstance(d,dict) and not d.get('error') and (d.get('status') is True or d.get('success') is True)
+  except Exception:return False

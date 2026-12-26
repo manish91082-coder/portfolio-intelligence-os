@@ -22,7 +22,7 @@ class Fixture:
    return result({'keys':[{'kid':'k','alg':'EdDSA','kty':'OKP','crv':'Ed25519','x':b64(self.key.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw))}]})
   if url.endswith('/get-session?disableCookieCache=true'):
    if not self.active:return result(None)
-   assert headers['Cookie']==UP+'='+C;return result({'user':{'id':self.user,'emailVerified':self.verified},'session':{'userId':self.user,'id':'managed-session','expiresAt':(datetime.now(timezone.utc)+timedelta(minutes=2)).isoformat()}},{'set-auth-jwt':[self.token()]})
+   assert headers['Cookie']==UP+'='+C;return result({'user':{'id':self.user,'email':E,'emailVerified':self.verified},'session':{'userId':self.user,'id':'managed-session','expiresAt':(datetime.now(timezone.utc)+timedelta(minutes=2)).isoformat()}},{'set-auth-jwt':[self.token()]})
   if url.endswith('/sign-out'):
    if self.revocation:self.active=False
    return result({'success':True})
