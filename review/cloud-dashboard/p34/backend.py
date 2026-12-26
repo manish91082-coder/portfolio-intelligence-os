@@ -2,6 +2,7 @@
 import hashlib,re
 class Closed(Exception): pass
 from .project_evidence import project_read,HASH
+from .search_page import literal_page,SEARCH_OPS
 OPS={'project_evidence_search','project_evidence','summary','projects','context','search','evidence','conversations','conversation','research','science','patents','economics','decisions','tasks','resources','documents','graph','hybrid','agents','automation','audit','recovery'}
 PROJECT=re.compile(r'P(?:[0-2][0-9]|3[0-4])\Z')
 def exact(v,keys):return type(v) is dict and set(v)==set(keys)
@@ -15,8 +16,9 @@ def check(op,args):
   if op=='project_evidence' and not all(string(args[k],200) for k in ('conversation_id','node_id')):raise Closed()
  elif op in {'context','decisions','tasks','graph'}:
   if not exact(args,['project_id']) or not PROJECT.fullmatch(args['project_id'] if type(args['project_id']) is str else ''):raise Closed()
- elif op in {'search','research','science','patents','economics','hybrid'}:
-  if not exact(args,['q']) or not string(args['q'],200):raise Closed()
+ elif op in SEARCH_OPS:
+  if not (exact(args,['q']) or exact(args,['q','cursor'])) or not string(args['q'],200):raise Closed()
+  if 'cursor' in args and (not exact(args['cursor'],['conversation_id','node_id']) or not all(string(v,200) for v in args['cursor'].values())):raise Closed()
  elif op=='evidence':
   if not exact(args,['conversation_id','node_id']) or not all(string(v,200) for v in args.values()):raise Closed()
  elif op=='conversation':
@@ -54,7 +56,7 @@ class Portfolio:
     if op=='summary':
      n,c,p,b=rows('SELECT (SELECT count(*) FROM p34.messages),(SELECT count(*) FROM p34.conversations),(SELECT count(*) FROM p34.project_registry),(SELECT count(*) FROM p34.import_receipts)')[0]
      n,c,p,b=map(integer,(n,c,p,b))
-     return {'messages':n,'conversations':c,'projects':p,'import_batches':b,'target_messages':self.target,'remaining_estimate':max(0,self.target-n),'counts_only':True,'migration_verified_complete':False,'status':'PARTIAL_OR_RECONCILIATION_REQUIRED','authority':'Read-only counts from currently connected private database; counts do not prove all source hashes or keys match.'}
+     return {'messages':n,'conversations':c,'projects':p,'import_batches':b,'target_messages':self.target,'remaining_estimate':max(0,self.target-n),'counts_only':True,'count_target_reached':n==self.target,'count_scope':'CURRENT_READER_DB','independent_reconciliation':'NOT_BOUND_IN_RUNTIME','migration_verified_complete':False,'status':'COUNT_TARGET_REACHED_RECONCILIATION_REQUIRED' if n==self.target else 'PARTIAL_OR_COUNT_MISMATCH_RECONCILIATION_REQUIRED','authority':'Read-only counts from currently connected private database; counts do not prove all source hashes or keys match.'}
     if op=='projects': return {'items':recs(rows("SELECT project_id,record FROM p34.project_registry ORDER BY project_id LIMIT 100")),'authority':'Historical private registry; no execution approval'}
     if op in {'context','decisions','tasks','graph'}:
      found=recs(rows("SELECT project_id,record FROM p34.project_registry WHERE project_id=%s LIMIT 1",(args['project_id'],)))
@@ -64,14 +66,7 @@ class Portfolio:
     if op=='conversation':
      found=rows("SELECT n.conversation_id,n.node_id,n.author_role,n.body_sha256,coalesce(c.title,''),left(coalesce(n.body_text,''),500) FROM p34.messages n JOIN p34.conversations c USING(conversation_id) WHERE n.conversation_id=%s ORDER BY n.node_id LIMIT 100",(args['conversation_id'],))
      return {'evidence':[dict(zip(('conversation_id','node_id','author_role','body_sha256','title','excerpt'),r)) for r in found],'authority':'Up to 100 migrated message nodes, sorted by source node identifier; original chronological sequence not proven.'}
-    if op in {'search','research','science','patents','economics','hybrid'}:
-     q=args['q'];terms={'science':('hypothesis','experiment','research'),'patents':('patent','invention','prior art'),'economics':('revenue','economic','business model')}.get(op)
-     sql="SELECT n.conversation_id,n.node_id,n.author_role,n.body_sha256,coalesce(c.title,''),left(coalesce(n.body_text,''),500) FROM p34.messages n JOIN p34.conversations c USING(conversation_id) WHERE (strpos(lower(coalesce(n.body_text,'')),lower(%s))>0 OR strpos(lower(coalesce(c.title,'')),lower(%s))>0)"
-     params=[q,q]
-     if terms:sql+=" AND (strpos(lower(coalesce(n.body_text,'')),%s)>0 OR strpos(lower(coalesce(n.body_text,'')),%s)>0 OR strpos(lower(coalesce(n.body_text,'')),%s)>0)";params.extend(terms)
-     sql+=" ORDER BY c.updated_at DESC NULLS LAST,n.conversation_id,n.node_id LIMIT 30"
-     found=[dict(zip(('conversation_id','node_id','author_role','body_sha256','title','excerpt'),r)) for r in rows(sql,tuple(params))]
-     return {'evidence':found,'authority':'Historical lexical evidence from partial migration; not verified conclusions or AI execution','execution_authorized':False}
+    if op in SEARCH_OPS:return literal_page(rows,op,args)
     if op=='evidence':
      found=rows("SELECT n.conversation_id,n.node_id,n.author_role,CASE WHEN octet_length(n.body_text)<=1048576 THEN n.body_text ELSE NULL END AS body_text,n.body_sha256,coalesce(c.title,'') FROM p34.messages n JOIN p34.conversations c USING(conversation_id) WHERE n.conversation_id=%s AND n.node_id=%s LIMIT 1",(args['conversation_id'],args['node_id']))
      if not found:return {'status':'NOT_FOUND'}

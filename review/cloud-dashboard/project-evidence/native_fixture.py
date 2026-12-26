@@ -38,6 +38,9 @@ def data():
   node('badref','n1','ERP correct body');approve('P01','badref','APPROVED_PRIMARY',True);ref('P01','badref','n1','ERP wrong body','badref')
   node('role','n1','ERP wrong role','assistant');approve('P01','role','APPROVED_PRIMARY',True);ref('P01','role','n1','ERP wrong role','role','user')
   node('wrongdecision','n1','ERP wrong decision');approve('P01','wrongdecision','APPROVED_PRIMARY',True);ref('P01','wrongdecision','n1','ERP wrong decision','wrongdecision',decision=sha('other decision'))
+  node('zz-window','000','हिंदी दुर्लभ %_ literal')
+  for i in range(1,36):node('zz-window',f'{i:03d}','हिंदी common literal')
+  node('zz-window','036','English rare token')
   c.execute('CREATE ROLE p34_dashboard_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS')
   c.execute('GRANT USAGE ON SCHEMA p34,p34_project_evidence TO p34_dashboard_reader')
   c.execute('GRANT SELECT ON p34.messages,p34.conversations,p34.project_registry,p34.import_receipts,p34.runtime_identity,p34_project_evidence.manifest,p34_project_evidence.approved_nodes,p34_project_evidence.approved_mapping_counts TO p34_dashboard_reader')
@@ -71,5 +74,16 @@ def main():
    try:c.execute(sql)
    except psycopg.errors.InsufficientPrivilege:c.rollback()
    else:raise AssertionError('raw mapping/write allowed')
+ def literal(q,cursor=None):
+  return p.read('search',{'q':q,**({'cursor':cursor} if cursor else {})})
+ d1=literal('हिंदी');assert len(d1['evidence'])==30 and d1['has_more'] and d1['next_cursor']=={'conversation_id':'zz-window','node_id':'029'} and not d1['search_coverage_complete'],d1
+ d2=literal('हिंदी',d1['next_cursor']);assert len(d2['evidence'])==6 and d2['end_of_archive'] and not d2['search_coverage_complete']
+ keys=[(x['conversation_id'],x['node_id']) for x in d1['evidence']+d2['evidence']]
+ assert len(keys)==36 and len(set(keys))==36 and keys==sorted(keys)
+ assert literal('%_')['evidence'][0]['node_id']=='000' and len(literal('%_')['evidence'])==1
+ assert literal('ENGLISH RARE')['evidence'][0]['node_id']=='036'
+ assert literal('नहीं-मिलेगा')['evidence']==[] and literal('नहीं-मिलेगा')['search_coverage_complete']
+ assert literal('common')['has_more']
+ print('PASS native case-insensitive literal Hindi/English, literal wildcard, exact 30th cursor no loss or duplicates, rare/no-match status')
  print('PASS native project evidence: distinct approved nodes vs occurrences, explicit hash-verified reveal, no crypto-to-ERP fallback, rejected/review/unmapped/foreign/role/hash/manifest denials, raw tables/write denied, default unbound')
 if __name__=='__main__':main()

@@ -33,7 +33,14 @@ def run(browser,width):
      d={'evidence':[{'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','body_text':'Verified project-only evidence','hash_verified':True}],'authority':'Historical source only'}
     elif op=='conversations':d={'items':[{'conversation_id':'c','title':'Synthetic conversation'}],'limit':50}
     elif op=='evidence':d={'title':'Synthetic evidence','body_text':'<img src=x onerror=alert(1)>','hash_verified':True}
-    elif op in ('conversation','search','research','science','patents','economics','hybrid'):d={'evidence':[{'conversation_id':'c','node_id':'n','title':'Synthetic evidence','excerpt':'Synthetic text'}],'authority':'Synthetic lexical search'}
+    elif op in ('search','research','science','patents','economics','hybrid'):
+     q=b['args']['q'];cursor=b['args'].get('cursor');state.setdefault('literal_requests',[]).append((q,cursor))
+     if q=='rare-hindi' and cursor is None:d={'evidence':[],'status':'NO_MATCH_IN_THIS_WINDOW','scanned_nodes':4096,'has_more':True,'end_of_archive':False,'next_cursor':{'conversation_id':'c','node_id':'n1'}}
+     elif q=='rare-hindi' and cursor['node_id']=='n1':d={'evidence':[],'status':'NO_MATCH_IN_THIS_WINDOW','scanned_nodes':4096,'has_more':True,'end_of_archive':False,'next_cursor':{'conversation_id':'c','node_id':'n2'}}
+     elif q=='rare-hindi' and cursor['node_id']=='n2':d={'evidence':[],'status':'NO_MATCH_IN_THIS_WINDOW','scanned_nodes':4096,'has_more':True,'end_of_archive':False,'next_cursor':{'conversation_id':'c','node_id':'n3'}}
+     elif q=='rare-hindi':d={'evidence':[{'conversation_id':'c','node_id':'rare','title':'Hindi rare match'}],'scanned_nodes':2,'has_more':False,'end_of_archive':True}
+     else:d={'evidence':[{'conversation_id':'c','node_id':'n','title':'Synthetic evidence','excerpt':'Synthetic text'}],'scanned_nodes':2,'has_more':False,'end_of_archive':True,'authority':'Synthetic literal search'}
+    elif op=='conversation':d={'evidence':[{'conversation_id':'c','node_id':'n','title':'Synthetic evidence','excerpt':'Synthetic text'}],'authority':'Synthetic lexical search'}
     else:d={'status':'NOT_VERIFIED','execution_authorized':False}
    else:raise AssertionError(b)
    r.fulfill(status=200,json=d);return
@@ -50,6 +57,9 @@ def run(browser,width):
  page.locator('#q').fill('synthetic')
  for b in page.locator('#modules button').all():
   op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert op in state['ops'][count:],op
+ page.locator('#q').fill('rare-hindi');page.locator('#search-form button').click();page.get_by_role('button',name='आगे खोजें').wait_for();assert len([x for x in state['literal_requests'] if x[0]=='rare-hindi'])==3
+ assert 'NO_MATCH_IN_THIS_WINDOW' in page.locator('#out').inner_text();page.get_by_role('button',name='आगे खोजें').click();page.get_by_text('Hindi rare match',exact=True).wait_for();assert len([x for x in state['literal_requests'] if x[0]=='rare-hindi'])==4
+ assert '12,290' in page.locator('#out').inner_text() or '12290' in page.locator('#out').inner_text()
  page.locator('#project-q').fill('wrong-project');page.locator('#project-evidence-form button').click();page.get_by_text('NO_APPROVED_MATCH',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence_search'
  page.locator('#project-q').fill('synthetic');page.locator('#project-evidence-form button').click();page.get_by_text('Approved project source',exact=True).wait_for();assert page.locator('#out').get_by_text('Verified project-only evidence').count()==0
  page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence'

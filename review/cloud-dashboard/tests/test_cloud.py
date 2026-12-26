@@ -37,6 +37,7 @@ class DB:
   if sql.startswith('SELECT current_user'):self.rows=[(self.role,'on')]
   elif sql.startswith('SELECT current_database'):self.rows=[('portfolio',False,False,False,False,False,False)]
   elif 'runtime_identity' in sql:self.rows=[(self.source_project,self.source)]
+  elif 'WITH page AS MATERIALIZED' in sql:self.rows=[('c','n','user',H,'Synthetic title','Synthetic excerpt',2,2,1,'c','z')]
   elif 'count(*)' in sql:self.rows=[(2,1,1,1)]
   elif 'project_registry' in sql:self.rows=[('P34',{'name':'Synthetic Project','status':'PARTIAL','secret':'not projected'})]
   elif 'AS body_text,n.body_sha256' in sql:self.rows=[('c','n','user',self.body,'a'*64 if self.mismatch else hashlib.sha256(self.body.encode()).hexdigest(),'Synthetic title')]
@@ -81,6 +82,12 @@ class Tests(unittest.TestCase):
   f,db,p=self.setup();f.active=True
   d=json.loads(self.req(f,p,{'action':'read','operation':'project_evidence_search','args':{'project_id':'P01','q':'synthetic','offset':0}},cookie=C)[2]);self.assertEqual(d['status'],'PROJECT_EVIDENCE_NOT_BOUND');self.assertFalse(any('p34_project_evidence' in sql for sql,_ in db.calls))
   for args in ({'project_id':'P99','q':'synthetic','offset':0},{'project_id':'P01','q':'synthetic','offset':-1},{'project_id':'P01','q':'synthetic','offset':0,'auto_route':True}):self.assertEqual(self.req(f,p,{'action':'read','operation':'project_evidence_search','args':args},cookie=C)[0],503)
+ def test_literal_keyset_coverage_and_count_target_separate(self):
+  f,db,p=self.setup();f.active=True
+  d=json.loads(self.req(f,p,{'action':'read','operation':'search','args':{'q':'हिंदी'}},cookie=C)[2]);self.assertEqual(d['scanned_nodes'],2);self.assertTrue(d['search_coverage_complete']);self.assertEqual(d['search_method'],'CASE_INSENSITIVE_LITERAL_BODY_OR_TITLE_KEYSET')
+  self.assertEqual(db.calls[-1][1],('हिंदी','हिंदी'))
+  req={'action':'read','operation':'search','args':{'q':'ERP','cursor':{'conversation_id':'c','node_id':'n'}}};self.assertEqual(self.req(f,p,req,cookie=C)[0],200);self.assertEqual(db.calls[-1][1],('c','n','ERP','ERP'))
+  p=Portfolio(lambda:db,H,2,SOURCE_PROJECT);d=json.loads(self.req(f,p,{'action':'read','operation':'summary','args':{}},cookie=C)[2]);self.assertTrue(d['count_target_reached']);self.assertFalse(d['migration_verified_complete']);self.assertEqual(d['independent_reconciliation'],'NOT_BOUND_IN_RUNTIME')
  def test_no_execution_gates(self):
   f,db,p=self.setup();f.active=True;d=json.loads(self.req(f,p,{'action':'read','operation':'agents','args':{}},cookie=C)[2]);self.assertFalse(d['execution_authorized']);self.assertEqual(d['status'],'NOT_VERIFIED')
 if __name__=='__main__':unittest.main()
