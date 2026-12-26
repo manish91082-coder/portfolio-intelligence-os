@@ -1,0 +1,83 @@
+"""Fixed owner-read operations for existing P34 PostgreSQL migration schema."""
+import hashlib,re
+class Closed(Exception): pass
+OPS={'summary','projects','context','search','evidence','conversations','conversation','research','science','patents','economics','decisions','tasks','resources','documents','graph','hybrid','agents','automation','audit','recovery'}
+PROJECT=re.compile(r'P(?:[0-2][0-9]|3[0-4])\Z')
+def exact(v,keys):return type(v) is dict and set(v)==set(keys)
+def string(s,n):return type(s) is str and 0<len(s)<=n and not any(ord(c)<32 for c in s)
+def check(op,args):
+ if op not in OPS or type(args) is not dict:raise Closed()
+ if op in {'context','decisions','tasks','graph'}:
+  if not exact(args,['project_id']) or not PROJECT.fullmatch(args['project_id'] if type(args['project_id']) is str else ''):raise Closed()
+ elif op in {'search','research','science','patents','economics','hybrid'}:
+  if not exact(args,['q']) or not string(args['q'],200):raise Closed()
+ elif op=='evidence':
+  if not exact(args,['conversation_id','node_id']) or not all(string(v,200) for v in args.values()):raise Closed()
+ elif op=='conversation':
+  if not exact(args,['conversation_id']) or not string(args['conversation_id'],200):raise Closed()
+ elif op=='conversations':
+  if not exact(args,['offset']) or type(args['offset']) is not int or not 0<=args['offset']<=100000:raise Closed()
+ elif args:raise Closed()
+def clean_record(rec):
+ if type(rec) is not dict:raise Closed()
+ return {k:str(rec.get(k) or '')[:1000] for k in ('name','cluster','status','next_action','governance_note','source_confidence')}
+def integer(v):
+ if type(v) is not int or v<0:raise Closed()
+ return v
+class Portfolio:
+ def __init__(self,connect,source_sha,target):
+  if not re.fullmatch(r'[0-9a-f]{64}',source_sha or '') or type(target) is not int or target<1:raise Closed()
+  self.connect,self.source,self.target=connect,source_sha,target
+ def read(self,op,args):
+  check(op,args)
+  with self.connect() as conn:
+   with conn.cursor() as cur:
+    cur.execute("SET TRANSACTION READ ONLY")
+    cur.execute("SET LOCAL statement_timeout='3000ms'")
+    cur.execute("SELECT current_user, current_setting('transaction_read_only')")
+    if cur.fetchone()!=('p34_dashboard_reader','on'):raise Closed()
+    cur.execute("SELECT current_database(),rolsuper,rolcreaterole,rolcreatedb,rolreplication,rolbypassrls,EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid) FROM pg_roles r WHERE rolname=current_user")
+    if cur.fetchone()!=('portfolio',False,False,False,False,False,False):raise Closed()
+    cur.execute("SELECT project_id,source_sha256 FROM p34.runtime_identity WHERE singleton=true")
+    if cur.fetchall()!=[('P34',self.source)]:raise Closed()
+    def rows(sql,params=()):cur.execute(sql,params);return cur.fetchall()
+    def recs(rs):return [{'project_id':r[0],**clean_record(r[1])} for r in rs]
+    if op=='summary':
+     n,c,p,b=rows('SELECT (SELECT count(*) FROM p34.messages),(SELECT count(*) FROM p34.conversations),(SELECT count(*) FROM p34.project_registry),(SELECT count(*) FROM p34.import_receipts)')[0]
+     n,c,p,b=map(integer,(n,c,p,b))
+     return {'messages':n,'conversations':c,'projects':p,'import_batches':b,'target_messages':self.target,'remaining_estimate':max(0,self.target-n),'counts_only':True,'migration_verified_complete':False,'status':'PARTIAL_OR_RECONCILIATION_REQUIRED','authority':'Read-only counts from currently connected private database; counts do not prove all source hashes or keys match.'}
+    if op=='projects': return {'items':recs(rows("SELECT project_id,record FROM p34.project_registry ORDER BY project_id LIMIT 100")),'authority':'Historical private registry; no execution approval'}
+    if op in {'context','decisions','tasks','graph'}:
+     found=recs(rows("SELECT project_id,record FROM p34.project_registry WHERE project_id=%s LIMIT 1",(args['project_id'],)))
+     return {'items':found,'authority':'Historical registry only; no live task, relationship or decision verification','graph_available':False,'execution_authorized':False}
+    if op=='conversations':
+     return {'items':[{'conversation_id':r[0],'title':r[1][:240]} for r in rows("SELECT conversation_id,coalesce(title,'') FROM p34.conversations ORDER BY updated_at DESC NULLS LAST,conversation_id LIMIT 50 OFFSET %s",(args['offset'],))],'offset':args['offset'],'limit':50,'authority':'Partial migrated conversation index'}
+    if op=='conversation':
+     found=rows("SELECT n.conversation_id,n.node_id,n.author_role,n.body_sha256,coalesce(c.title,''),left(coalesce(n.body_text,''),500) FROM p34.messages n JOIN p34.conversations c USING(conversation_id) WHERE n.conversation_id=%s ORDER BY n.node_id LIMIT 100",(args['conversation_id'],))
+     return {'evidence':[dict(zip(('conversation_id','node_id','author_role','body_sha256','title','excerpt'),r)) for r in found],'authority':'Up to 100 migrated message nodes, sorted by source node identifier; original chronological sequence not proven.'}
+    if op in {'search','research','science','patents','economics','hybrid'}:
+     q=args['q'];terms={'science':('hypothesis','experiment','research'),'patents':('patent','invention','prior art'),'economics':('revenue','economic','business model')}.get(op)
+     sql="SELECT n.conversation_id,n.node_id,n.author_role,n.body_sha256,coalesce(c.title,''),left(coalesce(n.body_text,''),500) FROM p34.messages n JOIN p34.conversations c USING(conversation_id) WHERE (strpos(lower(coalesce(n.body_text,'')),lower(%s))>0 OR strpos(lower(coalesce(c.title,'')),lower(%s))>0)"
+     params=[q,q]
+     if terms:sql+=" AND (strpos(lower(coalesce(n.body_text,'')),%s)>0 OR strpos(lower(coalesce(n.body_text,'')),%s)>0 OR strpos(lower(coalesce(n.body_text,'')),%s)>0)";params.extend(terms)
+     sql+=" ORDER BY c.updated_at DESC NULLS LAST,n.conversation_id,n.node_id LIMIT 30"
+     found=[dict(zip(('conversation_id','node_id','author_role','body_sha256','title','excerpt'),r)) for r in rows(sql,tuple(params))]
+     return {'evidence':found,'authority':'Historical lexical evidence from partial migration; not verified conclusions or AI execution','execution_authorized':False}
+    if op=='evidence':
+     found=rows("SELECT n.conversation_id,n.node_id,n.author_role,CASE WHEN octet_length(n.body_text)<=1048576 THEN n.body_text ELSE NULL END AS body_text,n.body_sha256,coalesce(c.title,'') FROM p34.messages n JOIN p34.conversations c USING(conversation_id) WHERE n.conversation_id=%s AND n.node_id=%s LIMIT 1",(args['conversation_id'],args['node_id']))
+     if not found:return {'status':'NOT_FOUND'}
+     r=found[0];
+     if r[3] is None:return {'status':'RECORD_TOO_LARGE_OR_MISSING','hash_verified':False}
+     body=r[3];valid=hashlib.sha256(body.encode()).hexdigest()==r[4]
+     if not valid:return {'status':'HASH_MISMATCH','hash_verified':False}
+     return {'conversation_id':r[0],'node_id':r[1],'author_role':r[2],'body_sha256':r[4],'title':r[5][:240],'body_text':body[:16000],'truncated':len(body)>16000,'hash_verified':True,'authority':'Source hash matched stored record; not evidence of factual accuracy'}
+    if op in {'agents','automation','resources','documents','audit','recovery'}:
+     return {'status':'NOT_VERIFIED','execution_authorized':False,'authority':'Private inventory/telemetry/recovery integration not yet bound to cloud adapter; no action available'}
+    raise Closed()
+def postgres_connector(dsn):
+ # No owner connection or arbitrary URL chosen from browser.
+ from urllib.parse import urlsplit,parse_qs
+ import psycopg
+ u=urlsplit(dsn);params=parse_qs(u.query)
+ if u.scheme not in ('postgresql','postgres') or u.username!='p34_dashboard_reader' or not u.hostname or not u.hostname.endswith('.neon.tech') or u.path!='/portfolio' or u.fragment or not u.password or u.port not in (None,5432) or set(params)-{'sslmode','channel_binding'} or params.get('sslmode')!=['verify-full'] or params.get('channel_binding')!=['require']:raise Closed()
+ return lambda:psycopg.connect(dsn,connect_timeout=5,application_name='p34-dashboard-read')

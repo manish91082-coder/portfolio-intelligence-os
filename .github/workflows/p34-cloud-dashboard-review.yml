@@ -1,0 +1,40 @@
+name: P34 cloud dashboard review
+on:
+  push:
+    branches: [p34-cloud-dashboard-review-20261226]
+    paths:
+      - 'review/cloud-dashboard/**'
+      - '.github/workflows/p34-cloud-dashboard-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/p34-cloud-dashboard-review-20261226'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: review/cloud-dashboard
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify frozen source
+        run: sha256sum -c SHA256SUMS
+      - name: Install synthetic test-only dependencies
+        run: python -m pip install --disable-pip-version-check cryptography==50.0.0 playwright==1.62.0
+      - name: Run owner-scope and synthetic API tests
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v
+          node --check public/app.js
+      - name: Install headless browser
+        run: python -m playwright install --with-deps chromium
+      - name: Verify synthetic desktop and mobile interaction
+        run: PYTHONDONTWRITEBYTECODE=1 python tests/browser_review.py

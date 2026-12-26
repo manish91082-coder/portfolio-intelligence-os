@@ -1,0 +1,42 @@
+"""Actual headless browser with intercepted synthetic responses; no external I/O."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+import json,os
+ROOT=Path(__file__).resolve().parents[1]/'public';SITE='https://p34-fixture.invalid'
+def run(browser,width):
+ context=browser.new_context(viewport={'width':width,'height':900},service_workers='block'); state={'signed':False,'ops':[],'unexpected':[]}; errors=[]
+ def route(r):
+  url=r.request.url
+  if not url.startswith(SITE+'/'):state['unexpected'].append(url);r.abort();return
+  path=url.removeprefix(SITE)
+  if path=='/api/portfolio':
+   b=r.request.post_data_json;a=b['action'];op=b.get('operation')
+   if a=='login':state['signed']=True;d={'status':'AUTHENTICATED'}
+   elif a=='logout':state['signed']=False;d={'status':'SIGNED_OUT'}
+   elif not state['signed']:r.fulfill(status=401,json={'status':'AUTHENTICATION_REQUIRED'});return
+   elif a=='session':d={'status':'AUTHENTICATED'}
+   elif op:
+    state['ops'].append(op)
+    if op=='summary':d={'messages':2,'target_messages':4,'conversations':1,'projects':1,'import_batches':1,'migration_verified_complete':False}
+    elif op in ('projects','context','decisions','tasks','graph'):d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL'}],'authority':'Synthetic historical registry only'}
+    elif op=='conversations':d={'items':[{'conversation_id':'c','title':'Synthetic conversation'}],'limit':50}
+    elif op=='evidence':d={'title':'Synthetic evidence','body_text':'<img src=x onerror=alert(1)>','hash_verified':True}
+    elif op in ('conversation','search','research','science','patents','economics','hybrid'):d={'evidence':[{'conversation_id':'c','node_id':'n','title':'Synthetic evidence','excerpt':'Synthetic text'}],'authority':'Synthetic lexical search'}
+    else:d={'status':'NOT_VERIFIED','execution_authorized':False}
+   else:raise AssertionError(b)
+   r.fulfill(status=200,json=d);return
+  assets={'/':('index.html','text/html'),'/app.js':('app.js','application/javascript'),'/style.css':('style.css','text/css')}
+  if path not in assets:state['unexpected'].append(path);r.abort();return
+  name,typ=assets[path];r.fulfill(status=200,content_type=typ,body=(ROOT/name).read_bytes())
+ context.route('**/*',route);page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto(SITE+'/');page.locator('#login').wait_for();page.locator('#email').fill('owner@example.test');page.locator('#password').fill('synthetic-only');page.locator('#login-form button').click();page.locator('#metrics article').first.wait_for();assert '2 / 4' in page.locator('#migration').inner_text();assert page.locator('#modules button').count()==18
+ page.locator('#q').fill('synthetic')
+ for b in page.locator('#modules button').all():
+  op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert op in state['ops'][count:],op
+ page.locator('[data-op=conversations]').click();page.get_by_role('button',name='बातचीत खोलें').click();page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('<img src=x onerror=alert(1)>',exact=True).wait_for();assert page.locator('#out img').count()==0
+ assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();assert page.locator('[data-op=projects]').inner_text()=='Portfolio';page.locator('#logout').click();page.locator('#login').wait_for();assert page.locator('#out').inner_text()=='' and page.locator('#metrics').inner_text()==''
+ assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 18 controls, session, partial counts, conversation/evidence, escaped markup, bilingual, logout, no overflow/network')
+with sync_playwright() as p:
+ b=p.chromium.launch(executable_path=os.getenv('P34_CHROMIUM_EXECUTABLE') or None,headless=True,args=['--no-sandbox','--disable-background-networking'])
+ try:
+  for w in [1440,390]:run(b,w)
+ finally:b.close()
