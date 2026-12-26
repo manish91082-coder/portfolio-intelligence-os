@@ -23,14 +23,21 @@ def run(browser,width):
    elif op:
     state['ops'].append(op)
     if op=='summary':d={'messages':2,'target_messages':4,'conversations':1,'projects':1,'import_batches':1,'migration_verified_complete':False}
-    elif op in ('projects','context','decisions','tasks','graph'):d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only'}
+    elif op in ('projects','context','decisions','tasks','graph'):
+     d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','cluster':'Knowledge','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only'}
+     if op=='projects':d['items'].append({'project_id':'P32','name':'Other synthetic','status':'REVIEW','cluster':'Commerce'})
     elif op in ('project_evidence_search','project_evidence_browse'):
      state['project_requests'].append((op,b['args']));assert b['args']['project_id']=='P34'
-     if b['args'].get('q')=='wrong-project':d={'status':'NO_APPROVED_MATCH','approved_conversation_mappings':1,'matching_source_ref_occurrences':0,'page_verified_nodes':0,'evidence':[]}
+     if op=='project_evidence_browse':
+      off=b['args']['offset'];base={'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','decision_status':'APPROVED_PRIMARY','hash_verified':True,'ref_occurrences':2}
+      second={**base,'conversation_id':'d','node_id':'secondary','title':'Second conversation','decision_status':'APPROVED_SECONDARY'}
+      items=[base,second,dict(base),{**base,'project_id':'P32','title':'Foreign prohibited'},{**base,'node_id':'bad','hash_verified':False,'title':'Bad hash prohibited'}] if off==0 else [{**base,'conversation_id':'e','node_id':'page2','title':'Next page conversation'}]
+      d={'status':'APPROVED_HISTORICAL_MATCHES','approved_conversation_mappings':3,'matching_source_ref_occurrences':4,'page_verified_nodes':2 if off==0 else 1,'offset':off,'limit':20,'has_more':off==0,'evidence':items,'authority':'Historical approved mapping only'}
+     elif b['args'].get('q')=='wrong-project':d={'status':'NO_APPROVED_MATCH','approved_conversation_mappings':1,'matching_source_ref_occurrences':0,'page_verified_nodes':0,'evidence':[]}
      else:d={'status':'APPROVED_HISTORICAL_MATCHES','approved_conversation_mappings':1,'matching_source_ref_occurrences':2,'page_verified_nodes':1,'evidence':[{'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','decision_status':'APPROVED_PRIMARY','hash_verified':True,'ref_occurrences':2}],'authority':'Historical approved mapping only'}
     elif op=='project_evidence':
-     state['project_requests'].append((op,b['args']));assert b['args']=={'project_id':'P34','conversation_id':'c','node_id':'project-node'}
-     d={'evidence':[{'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','body_text':'Verified project-only evidence','hash_verified':True}],'authority':'Historical source only'}
+     state['project_requests'].append((op,b['args']));assert b['args'] in ({'project_id':'P34','conversation_id':'c','node_id':'project-node'},{'project_id':'P34','conversation_id':'e','node_id':'page2'})
+     d={'evidence':[{'scope':'approved_project',**b['args'],'title':'Next page conversation' if b['args']['node_id']=='page2' else 'Approved project source','body_text':'Verified page two evidence' if b['args']['node_id']=='page2' else 'Verified project-only evidence','hash_verified':True}],'authority':'Historical source only'}
     elif op=='conversations':d={'items':[{'conversation_id':'c','title':'Synthetic conversation'}],'limit':50}
     elif op=='evidence':d={'title':'Synthetic evidence','body_text':'<img src=x onerror=alert(1)>','hash_verified':True}
     elif op in ('search','research','science','patents','economics','hybrid'):
@@ -54,12 +61,32 @@ def run(browser,width):
  page.locator('#email').fill('owner@example.test');page.locator('#signin-code-send').click();page.get_by_text('साइन-इन कोड अनुरोध स्वीकार।',exact=True).wait_for()
  page.locator('#signin-code').fill('987654');page.locator('#signin-code-form button').click();page.locator('#metrics article').first.wait_for();assert page.locator('#signin-code').input_value()=='';assert '2 / 4' in page.locator('#migration').inner_text();assert page.locator('#modules button').count()==18
  page.reload();page.locator('#metrics article').first.wait_for();assert state['auth_actions'].count('signin-code-send')==1
+ page.locator('#portfolio-filter').wait_for();assert page.locator('.portfolio-cards article').count()==2
+ page.locator('#portfolio-filter').fill('Commerce');assert page.locator('.portfolio-cards article').count()==1;assert 'Other synthetic' in page.locator('.portfolio-cards').inner_text()
+ page.locator('#portfolio-filter').fill('');page.locator('#portfolio-status').select_option('PARTIAL');assert page.locator('.portfolio-cards article').count()==1
+ page.locator('#portfolio-status').select_option('');assert page.locator('.portfolio-cards article').count()==2
  page.locator('#q').fill('synthetic')
  for b in page.locator('#modules button').all():
   op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert ('project_evidence_browse' if op=='graph' else 'summary' if op in ('audit','recovery') else op) in state['ops'][count:],op
  page.locator('[data-op=decisions]').click();page.get_by_text('Recorded next action',exact=True).wait_for();assert page.locator('#panel-state').inner_text()=='ऐतिहासिक रिकॉर्ड'
- page.locator('[data-op=graph]').click();page.locator('.graph-branch button').wait_for();assert state['project_requests'][-1]==('project_evidence_browse',{'project_id':'P34','offset':0})
- page.locator('.graph-branch button').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence'
+ page.locator('[data-op=graph]').click();page.locator('.graph-branch button').first.wait_for();assert state['project_requests'][-1]==('project_evidence_browse',{'project_id':'P34','offset':0})
+ assert page.locator('.graph-branch button').count()==2
+ assert 'Foreign prohibited' not in page.locator('#out').inner_text() and 'Bad hash prohibited' not in page.locator('#out').inner_text()
+ calls=len(state['project_requests']);page.locator('#graph-filter').fill('Second');assert page.locator('.graph-branch button').count()==1
+ page.locator('#graph-filter').fill('');page.locator('#graph-mapping-filter').select_option('APPROVED_SECONDARY');assert page.locator('.graph-branch button').count()==1
+ page.get_by_role('button',name='सब समेटें').click();assert page.locator('.graph-branch[open]').count()==0
+ page.get_by_role('button',name='सब खोलें').click();assert page.locator('.graph-branch[open]').count()==1
+ page.locator('.graph-branch summary').press('Enter');assert page.locator('.graph-branch[open]').count()==0
+ page.locator('#graph-mapping-filter').select_option('');assert len(state['project_requests'])==calls
+ page.locator('.graph-branch button').first.click();assert page.locator('.graph-branch button[aria-pressed=true]').count()==1;assert len(state['project_requests'])==calls
+ page.locator('.graph-inspector').get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence'
+ page.get_by_role('button',name='उसी ग्राफ पेज पर लौटें').click();page.get_by_role('button',name='अगला',exact=True).click();page.get_by_text('Next page conversation · 1 स्रोत',exact=True).wait_for()
+ assert state['project_requests'][-1]==('project_evidence_browse',{'project_id':'P34','offset':20})
+ page.locator('.graph-branch button').click();page.locator('.graph-inspector').get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('Verified page two evidence',exact=True).wait_for()
+ assert state['project_requests'][-1][1]['node_id']=='page2';page.get_by_role('button',name='उसी ग्राफ पेज पर लौटें').click();page.get_by_text('Next page conversation · 1 स्रोत',exact=True).wait_for()
+ assert state['project_requests'][-1][1]['offset']==20
+ assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+ page.locator('#language').click();page.get_by_text('Next page conversation · 1 sources',exact=True).wait_for();page.locator('#language').click();page.get_by_text('Next page conversation · 1 स्रोत',exact=True).wait_for()
  page.locator('[data-op=agents]').click();page.get_by_text('इस मॉड्यूल का डेटा/सेवा अभी उपलब्ध नहीं। कोई लाइव कार्रवाई संभव नहीं।').wait_for()
  page.locator('[data-op=audit]').click();page.get_by_text('गिनती स्रोत की स्वतंत्र पूर्णता या बैकअप रिस्टोर का प्रमाण नहीं है।').wait_for()
  page.locator('#q').fill('rare-hindi');page.locator('#search-form button').click();page.get_by_role('button',name='आगे खोजें').wait_for();assert len([x for x in state['literal_requests'] if x[0]=='rare-hindi'])==3
@@ -69,7 +96,7 @@ def run(browser,width):
  page.locator('#project-q').fill('synthetic');page.locator('#project-evidence-form button').click();page.get_by_text('Approved project source',exact=True).wait_for();assert page.locator('#out').get_by_text('Verified project-only evidence').count()==0
  page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence'
  page.locator('[data-op=conversations]').click();page.get_by_role('button',name='बातचीत खोलें').click();page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('<img src=x onerror=alert(1)>',exact=True).wait_for();assert page.locator('#out img').count()==0
- assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();assert page.locator('[data-op=projects]').inner_text()=='Portfolio';page.locator('#logout').click();page.locator('#login').wait_for();assert page.locator('#out').inner_text()=='' and page.locator('#metrics').inner_text()==''
+ assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();assert page.locator('[data-op=projects]').inner_text()=='Portfolio';page.wait_for_function("document.getElementById('status').textContent === ''");page.locator('#logout').click();page.locator('#login').wait_for();assert page.locator('#out').inner_text()=='' and page.locator('#metrics').inner_text()==''
  assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 18 controls, explicit dashboard OTP/reload, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.getenv('P34_CHROMIUM_EXECUTABLE') or None,headless=True,args=['--no-sandbox','--disable-background-networking'])
