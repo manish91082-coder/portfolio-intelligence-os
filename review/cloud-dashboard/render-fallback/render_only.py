@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit
 BASE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(BASE))
-BASE_MANIFEST='9d0b5655f1f6fb08b5118cdbca197b7401fc3f32181fb354a372c093ca5cb658'
+BASE_MANIFEST='f84625de22cd128e42ff99400c35bebc854596dd6745f1e97d1d9a39ff6f7145'
 STATIC={'/':('index.html','text/html; charset=utf-8'),'/index.html':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','application/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8')}
 def check_base():
  mf=(BASE/'SHA256SUMS').read_bytes()
@@ -31,6 +31,7 @@ def exact_origin(s,pattern):
 from p34.auth import ManagedOwner,cookie_value,CLEAR,read_json
 from p34.backend import Portfolio,postgres_connector,Closed,string,exact
 from p34.http import handler,respond
+from p34.binding_pins import DATA_PIN_KEYS,review_pins
 PUBLIC=Path(__file__).resolve().parent/'public-login'
 CSS='text/css; charset=utf-8';HTML='text/html; charset=utf-8';JS='application/javascript; charset=utf-8'
 STATIC_HEADERS={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex,nofollow','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
@@ -91,21 +92,12 @@ def configured(env=os.environ):
  bootstrap=env.get('P34_FALLBACK_MODE')=='bootstrap-closed'
  if env.get('RENDER')!='true' or env.get('RENDER_SERVICE_TYPE')!='web' or not re.fullmatch(r'srv-[a-z0-9]+',env.get('RENDER_SERVICE_ID','')) or (not bootstrap or env.get('P34_EXPECTED_RENDER_SERVICE_ID') is not None) and env.get('RENDER_SERVICE_ID')!=env.get('P34_EXPECTED_RENDER_SERVICE_ID') or not re.fullmatch(r'[0-9a-f]{40}',env.get('RENDER_GIT_COMMIT','')) or env.get('RENDER_GIT_COMMIT')!=env.get('P34_EXPECTED_FALLBACK_COMMIT') or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',env.get('RENDER_GIT_REPO_SLUG','')) or env.get('RENDER_GIT_REPO_SLUG')!=env.get('P34_EXPECTED_FALLBACK_REPO'):raise Closed()
  origin=exact_origin('https://'+env['RENDER_EXTERNAL_HOSTNAME'],r'[a-z0-9-]+\.onrender\.com')
- private=('P34_AUTH_BASE','P34_AUTH_COOKIE_NAME','P34_OWNER_USER_ID','P34_OWNER_EMAIL','P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES','P34_EXPECTED_SOURCE_PROJECT_ID','P34_EXPECTED_MAPPING_SHA256','P34_EXPECTED_REVIEW_PROJECTION_SHA256','P34_EXPECTED_ATTACHMENT_SNAPSHOT_SHA256','P34_EXPECTED_INCREMENT_FIXTURE_SHA256')
+ private=('P34_AUTH_BASE','P34_AUTH_COOKIE_NAME','P34_OWNER_USER_ID','P34_OWNER_EMAIL','P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES','P34_EXPECTED_SOURCE_PROJECT_ID',*DATA_PIN_KEYS)
  if env.get('P34_FALLBACK_MODE')=='bootstrap-closed':
   if env.get('P34_RUNTIME_MODE') not in (None,'bootstrap-closed') or any(k in env for k in private):raise Closed()
   return Bootstrap(origin)
  if env.get('P34_FALLBACK_MODE')!='app-owner-review' or env.get('P34_RUNTIME_MODE')!='owner-test':raise Closed()
- mapping=env.get('P34_EXPECTED_MAPPING_SHA256')
- if mapping is not None and (type(mapping) is not str or not re.fullmatch(r'[0-9a-f]{64}',mapping)):raise Closed()
- # These two reviewed reader bindings are an all-or-none server configuration.
- # Increment metadata/complete-body reader activation is intentionally unsupported here.
- if 'P34_EXPECTED_INCREMENT_FIXTURE_SHA256' in env:raise Closed()
- projection_key='P34_EXPECTED_REVIEW_PROJECTION_SHA256'
- attachment_key='P34_EXPECTED_ATTACHMENT_SNAPSHOT_SHA256'
- projection=env.get(projection_key);attachment=env.get(attachment_key)
- if (projection_key in env)!=(attachment_key in env):raise Closed()
- if projection_key in env and (mapping is None or any(type(v) is not str or not re.fullmatch(r'[0-9a-f]{64}',v) for v in (projection,attachment))):raise Closed()
+ mapping,projection,attachment=review_pins(env)
  a=ManagedOwner(env['P34_AUTH_BASE'],origin,env['P34_OWNER_USER_ID'],env['P34_AUTH_COOKIE_NAME'],env['P34_OWNER_EMAIL'])
  db=Portfolio(postgres_connector(env['P34_READ_DSN']),env['P34_SOURCE_SHA256'],int(env['P34_TARGET_MESSAGES']),env['P34_EXPECTED_SOURCE_PROJECT_ID'],expected_mapping_sha=mapping,expected_review_projection_sha=projection,expected_attachment_snapshot_sha=attachment)
  return App(origin,a,db)
