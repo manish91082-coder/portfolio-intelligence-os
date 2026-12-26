@@ -18,6 +18,12 @@ def handler(method,path,headers,raw,auth,portfolio):
   if commissioning and exact(b,['action','email','otp']) and b['action']=='verification-confirm':
    if c or not string(b['email'],254) or not isinstance(b['otp'],str) or not re.fullmatch(r'[0-9]{6}',b['otp']):return respond(400,{'status':'INVALID'})
    return respond(200,{'status':'VERIFICATION_SUBMITTED_SIGN_IN'}) if auth.verification(b['email'],b['otp']) else respond(401,{'status':'DENIED'})
+  if commissioning and exact(b,['action','email']) and b['action']=='password-reset-send':
+   if c or not string(b['email'],254):return respond(400,{'status':'INVALID'})
+   return respond(200,{'status':'RESET_CODE_REQUEST_ACCEPTED'}) if auth.password_reset(b['email']) else respond(401,{'status':'DENIED'})
+  if commissioning and exact(b,['action','email','otp','password']) and b['action']=='password-reset-confirm':
+   if c or not string(b['email'],254) or not isinstance(b['otp'],str) or not re.fullmatch(r'[0-9]{6}',b['otp']) or not string(b['password'],128) or len(b['password'])<12:return respond(400,{'status':'INVALID'})
+   return respond(200,{'status':'PASSWORD_RESET_SUBMITTED_SIGN_IN'}) if auth.password_reset(b['email'],b['otp'],b['password']) else respond(401,{'status':'DENIED'})
   if commissioning and isinstance(b,dict) and b.get('action')=='read':return respond(403,{'status':'PRIVATE_DATA_NOT_BOUND'})
   if exact(b,['action','email','password']) and b['action']=='login':
    if not string(b['email'],254) or not string(b['password'],128) or c:return respond(400,{'status':'INVALID'})
@@ -38,8 +44,8 @@ def configured():
  if os.getenv('VERCEL')!='1' or not re.fullmatch(r'dpl_[A-Za-z0-9]+',os.getenv('VERCEL_DEPLOYMENT_ID','')) or not re.fullmatch(r'[a-z0-9-]+\.vercel\.app',os.getenv('VERCEL_URL','')) or not re.fullmatch(r'prj_[A-Za-z0-9]+',os.getenv('P34_EXPECTED_PROJECT_ID','')) or os.getenv('P34_RUNTIME_MODE') not in ('owner-test','owner-verification') or os.getenv('VERCEL_ENV')!='preview' or os.getenv('VERCEL_TARGET_ENV')!='preview' or os.getenv('VERCEL_PROJECT_ID')!=os.getenv('P34_EXPECTED_PROJECT_ID') or not os.getenv('P34_EXPECTED_PROJECT_ID') or not os.getenv('VERCEL_URL'):raise Closed()
  origin='https://'+os.environ['VERCEL_URL']
  mode=os.environ['P34_RUNTIME_MODE']
- if mode=='owner-verification' and any(k in os.environ for k in ('P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES')):raise Closed()
+ if mode=='owner-verification' and any(k in os.environ for k in ('P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES','P34_EXPECTED_SOURCE_PROJECT_ID')):raise Closed()
  auth=(VerificationOwner if mode=='owner-verification' else ManagedOwner)(os.environ['P34_AUTH_BASE'],origin,os.environ['P34_OWNER_USER_ID'],os.environ['P34_AUTH_COOKIE_NAME'],os.environ['P34_OWNER_EMAIL'])
  if mode=='owner-verification':return auth,None
- portfolio=Portfolio(postgres_connector(os.environ['P34_READ_DSN']),os.environ['P34_SOURCE_SHA256'],int(os.environ['P34_TARGET_MESSAGES']))
+ portfolio=Portfolio(postgres_connector(os.environ['P34_READ_DSN']),os.environ['P34_SOURCE_SHA256'],int(os.environ['P34_TARGET_MESSAGES']),os.environ['P34_EXPECTED_SOURCE_PROJECT_ID'])
  return auth,portfolio

@@ -108,3 +108,17 @@ class VerificationOwner(ManagedOwner):
    d=read_json(raw)
    return status==200 and isinstance(d,dict) and not d.get('error') and (d.get('status') is True or d.get('success') is True)
   except Exception:return False
+
+ def password_reset(self,email,otp=None,password=None):
+  """Explicit existing-owner reset only. Never return provider tokens or cookies."""
+  if type(email) is not str or email.casefold()!=self.owner_email:return False
+  if otp is None and password is None:
+   path='/email-otp/request-password-reset';data={'email':self.owner_email}
+  elif type(otp) is str and re.fullmatch(r'[0-9]{6}',otp) and type(password) is str and 12<=len(password)<=128 and not any(ord(c)<32 for c in password):
+   path='/email-otp/reset-password';data={'email':self.owner_email,'otp':otp,'password':password}
+  else:return False
+  status,h,raw=self.request(path,'POST',data)
+  try:
+   d=read_json(raw)
+   return status==200 and isinstance(d,dict) and not d.get('error') and (d.get('status') is True or d.get('success') is True)
+  except Exception:return False

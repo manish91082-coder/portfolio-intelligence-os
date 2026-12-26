@@ -5,7 +5,7 @@ from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
 from p34.auth import ManagedOwner,COOKIE
 from p34.backend import Portfolio, Closed
 from p34.http import handler
-U='11111111-2222-4333-8444-555555555555'; E='owner@example.test'; H='a'*64; O='https://synthetic-p34.vercel.app'; B='https://ep-test.neonauth.us-east-2.aws.neon.tech/portfolio/auth'; HOST=B.split('/portfolio')[0]; C='synthetic_session_123456789'; UP='test.session_token'
+U='11111111-2222-4333-8444-555555555555'; E='owner@example.test'; H='a'*64; SOURCE_PROJECT='synthetic-project-12345678'; O='https://synthetic-p34.vercel.app'; B='https://ep-test.neonauth.us-east-2.aws.neon.tech/portfolio/auth'; HOST=B.split('/portfolio')[0]; C='synthetic_session_123456789'; UP='test.session_token'
 def b64(b):return base64.urlsafe_b64encode(b).rstrip(b'=').decode()
 class Fixture:
  def __init__(self):
@@ -28,7 +28,7 @@ class Fixture:
    return result({'success':True})
   raise AssertionError('unexpected URL')
 class DB:
- def __init__(self):self.calls=[];self.role='p34_dashboard_reader';self.source=H;self.body='Synthetic evidence';self.mismatch=False
+ def __init__(self):self.calls=[];self.role='p34_dashboard_reader';self.source=H;self.source_project=SOURCE_PROJECT;self.body='Synthetic evidence';self.mismatch=False
  def __enter__(self):return self
  def __exit__(self,*a):pass
  def cursor(self):return self
@@ -36,7 +36,7 @@ class DB:
   self.calls.append((sql,p));self.rows=[]
   if sql.startswith('SELECT current_user'):self.rows=[(self.role,'on')]
   elif sql.startswith('SELECT current_database'):self.rows=[('portfolio',False,False,False,False,False,False)]
-  elif 'runtime_identity' in sql:self.rows=[('P34',self.source)]
+  elif 'runtime_identity' in sql:self.rows=[(self.source_project,self.source)]
   elif 'count(*)' in sql:self.rows=[(2,1,1,1)]
   elif 'project_registry' in sql:self.rows=[('P34',{'name':'Synthetic Project','status':'PARTIAL','secret':'not projected'})]
   elif 'AS body_text,n.body_sha256' in sql:self.rows=[('c','n','user',self.body,'a'*64 if self.mismatch else hashlib.sha256(self.body.encode()).hexdigest(),'Synthetic title')]
@@ -46,7 +46,7 @@ class DB:
  def fetchall(self):return self.rows
 class Tests(unittest.TestCase):
  def setup(self):
-  f=Fixture();db=DB();return f,db,Portfolio(lambda:db,H,4)
+  f=Fixture();db=DB();return f,db,Portfolio(lambda:db,H,4,SOURCE_PROJECT)
  def req(self,f,p,b,*,cookie=None,origin=O,method='POST',path='/api/portfolio'):
   h={'origin':origin,'host':O[8:],'content-type':'application/json'}
   if cookie:h['cookie']=COOKIE+'='+cookie
@@ -70,7 +70,7 @@ class Tests(unittest.TestCase):
   q="abc' OR 1=1";self.assertEqual(self.req(f,p,{'action':'read','operation':'search','args':{'q':q}},cookie=C)[0],200);self.assertEqual(db.calls[-1][1],(q,q));self.assertNotIn(q,db.calls[-1][0])
   self.assertEqual(self.req(f,p,{'action':'read','operation':'delete','args':{}},cookie=C)[0],503)
  def test_role_and_source_mismatch(self):
-  for k,v in [('role','owner'),('source','b'*64)]:
+  for k,v in [('role','owner'),('source','b'*64),('source_project','foreign-project-12345678')]:
    f,db,p=self.setup();f.active=True;setattr(db,k,v);self.assertEqual(self.req(f,p,{'action':'read','operation':'summary','args':{}},cookie=C)[0],503)
  def test_evidence_hash_mismatch(self):
   f,db,p=self.setup();f.active=True;args={'conversation_id':'c','node_id':'n'}

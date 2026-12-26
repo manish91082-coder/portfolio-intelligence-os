@@ -25,9 +25,10 @@ def integer(v):
  if type(v) is not int or v<0:raise Closed()
  return v
 class Portfolio:
- def __init__(self,connect,source_sha,target):
+ def __init__(self,connect,source_sha,target,expected_source_project):
   if not re.fullmatch(r'[0-9a-f]{64}',source_sha or '') or type(target) is not int or target<1:raise Closed()
-  self.connect,self.source,self.target=connect,source_sha,target
+  if type(expected_source_project) is not str or not re.fullmatch(r'[a-z][a-z0-9-]{1,63}-[0-9]{8}',expected_source_project):raise Closed()
+  self.connect,self.source,self.target,self.expected_source_project=connect,source_sha,target,expected_source_project
  def read(self,op,args):
   check(op,args)
   with self.connect() as conn:
@@ -39,7 +40,7 @@ class Portfolio:
     cur.execute("SELECT current_database(),rolsuper,rolcreaterole,rolcreatedb,rolreplication,rolbypassrls,EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid) FROM pg_roles r WHERE rolname=current_user")
     if cur.fetchone()!=('portfolio',False,False,False,False,False,False):raise Closed()
     cur.execute("SELECT project_id,source_sha256 FROM p34.runtime_identity WHERE singleton=true")
-    if cur.fetchall()!=[('P34',self.source)]:raise Closed()
+    if cur.fetchall()!=[(self.expected_source_project,self.source)]:raise Closed()
     def rows(sql,params=()):cur.execute(sql,params);return cur.fetchall()
     def recs(rs):return [{'project_id':r[0],**clean_record(r[1])} for r in rs]
     if op=='summary':
