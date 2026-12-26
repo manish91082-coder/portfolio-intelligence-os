@@ -1,0 +1,70 @@
+"""Native PostgreSQL synthetic proof. Requires owned socket set by run-disposable.sh."""
+import os,hashlib,sys,psycopg
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from p34.backend import Portfolio,Closed
+S='a'*64;M='b'*64;P='synthetic-project-12345678'
+def sha(x):return hashlib.sha256(x.encode()).hexdigest()
+def connect():return psycopg.connect(dbname='portfolio',host=os.environ['PGHOST'],port=os.environ['PGPORT'],user=os.environ['PGUSER'])
+def reader():
+ c=connect();c.autocommit=True;c.execute('SET SESSION AUTHORIZATION p34_dashboard_reader');c.autocommit=False;return c
+def data():
+ with connect() as c:
+  c.execute("CREATE SCHEMA p34")
+  c.execute("CREATE TABLE p34.messages(conversation_id text,node_id text,author_role text,body_text text,body_sha256 text, PRIMARY KEY(conversation_id,node_id))")
+  c.execute("CREATE TABLE p34.conversations(conversation_id text PRIMARY KEY,title text,updated_at timestamptz)")
+  c.execute("CREATE TABLE p34.project_registry(project_id text,record jsonb)")
+  c.execute("CREATE TABLE p34.import_receipts(id int)")
+  c.execute("CREATE TABLE p34.runtime_identity(singleton boolean PRIMARY KEY,project_id text,source_sha256 text)")
+  c.execute("INSERT INTO p34.runtime_identity VALUES(true,%s,%s)",(P,S))
+  c.execute(Path(__file__).with_name('schema.review.sql').read_text())
+  c.execute("INSERT INTO p34_project_evidence.manifest VALUES(true,%s,%s,%s)",(M,S,P))
+  def node(conv,n,text,role='user',stored=None):
+   c.execute("INSERT INTO p34.conversations VALUES(%s,%s,now()) ON CONFLICT DO NOTHING",(conv,'Synthetic '+conv))
+   c.execute("INSERT INTO p34.messages VALUES(%s,%s,%s,%s,%s)",(conv,n,role,text,stored or sha(text)))
+  def approve(p,conv,state,allow):c.execute("INSERT INTO p34_project_evidence.approvals VALUES(%s,%s,%s,%s,%s)",(p,conv,state,allow,sha(p+conv+state)))
+  def ref(p,conv,n,text,occ,role='user',stored=None,review_scope='APPROVED_MAPPING_EVIDENCE',decision=None):
+   approved=c.execute('SELECT decision_sha256 FROM p34_project_evidence.approvals WHERE project_id=%s AND conversation_id=%s',(p,conv)).fetchone()
+   c.execute("INSERT INTO p34_project_evidence.source_refs VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",(p,conv,n,role,stored or sha(text),sha(occ),sha('pack'+occ),sha('shard'+occ),review_scope,decision or (approved[0] if approved else sha('unmapped'))))
+  node('erp','n1','ERP stock ledger');node('erp','n2','crypto strategy hidden in same conversation');approve('P01','erp','APPROVED_PRIMARY',True)
+  ref('P01','erp','n1','ERP stock ledger','r1');ref('P01','erp','n1','ERP stock ledger','r2');ref('P01','erp','n2','crypto strategy hidden in same conversation','benchmark-only',review_scope='HISTORICAL_ONLY')
+  node('crypto','n1','crypto strategy');approve('P01','crypto','REJECTED',False);approve('P02','crypto','APPROVED_PRIMARY',True)
+  ref('P01','crypto','n1','crypto strategy','r3');ref('P02','crypto','n1','crypto strategy','r4')
+  for conv,status in [('review','REVIEW_REQUIRED'),('rejected','REJECTED'),('blocked','APPROVED_PRIMARY')]:
+   node(conv,'n1','ERP crypto strategy');approve('P01',conv,status,False);ref('P01',conv,'n1','ERP crypto strategy',conv)
+  node('unmapped','n1','ERP crypto strategy');ref('P01','unmapped','n1','ERP crypto strategy','unmapped')
+  node('secondary','n1','ERP historical note');approve('P01','secondary','APPROVED_SECONDARY',True);ref('P01','secondary','n1','ERP historical note','sec');node('secondary','n2','ERP assistant claim','assistant');ref('P01','secondary','n2','ERP assistant claim','assistant-only','assistant',review_scope='HISTORICAL_ONLY')
+  node('corrupt','n1','ERP tampered body',stored=sha('ERP original body'));approve('P01','corrupt','APPROVED_PRIMARY',True);ref('P01','corrupt','n1','ERP original body','bad')
+  node('badref','n1','ERP correct body');approve('P01','badref','APPROVED_PRIMARY',True);ref('P01','badref','n1','ERP wrong body','badref')
+  node('role','n1','ERP wrong role','assistant');approve('P01','role','APPROVED_PRIMARY',True);ref('P01','role','n1','ERP wrong role','role','user')
+  node('wrongdecision','n1','ERP wrong decision');approve('P01','wrongdecision','APPROVED_PRIMARY',True);ref('P01','wrongdecision','n1','ERP wrong decision','wrongdecision',decision=sha('other decision'))
+  c.execute('CREATE ROLE p34_dashboard_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS')
+  c.execute('GRANT USAGE ON SCHEMA p34,p34_project_evidence TO p34_dashboard_reader')
+  c.execute('GRANT SELECT ON p34.messages,p34.conversations,p34.project_registry,p34.import_receipts,p34.runtime_identity,p34_project_evidence.manifest,p34_project_evidence.approved_nodes,p34_project_evidence.approved_mapping_counts TO p34_dashboard_reader')
+def main():
+ data();p=Portfolio(reader,S,12,P,M)
+ def search(project,q,offset=0):return p.read('project_evidence_search',{'project_id':project,'q':q,'offset':offset})
+ def reveal(project,conv,n='n1'):return p.read('project_evidence',{'project_id':project,'conversation_id':conv,'node_id':n})
+ d=search('P01','ERP');assert d['stored_digest_match_candidates']==3 and d['matching_source_ref_occurrences']==4 and d['page_verified_nodes']==2 and d['page_unverified_omitted']==1,d
+ assert {r['conversation_id'] for r in d['evidence']}=={'erp','secondary'} and all('body_text' not in r for r in d['evidence'])
+ assert {r['ref_occurrences'] for r in d['evidence']}=={1,2}
+ assert search('P01','crypto strategy')['status']=='NO_APPROVED_MATCH'
+ assert search('P02','crypto strategy')['page_verified_nodes']==1
+ assert reveal('P01','erp')['evidence'][0]['body_text']=='ERP stock ledger'
+ for conv,n in [('erp','n2'),('crypto','n1'),('review','n1'),('rejected','n1'),('blocked','n1'),('unmapped','n1'),('badref','n1'),('role','n1'),('secondary','n2'),('wrongdecision','n1')]:
+  assert reveal('P01',conv,n)['status']=='NO_APPROVED_MATCH',(conv,n)
+ assert reveal('P01','corrupt')['status']=='SOURCE_HASH_OR_SIZE_UNVERIFIED'
+ assert reveal('P02','erp')['status']=='NO_APPROVED_MATCH'
+ assert search('P01','ERP',20)['page_verified_nodes']==0
+ assert Portfolio(reader,S,12,P).read('project_evidence_search',{'project_id':'P01','q':'ERP','offset':0})['status']=='PROJECT_EVIDENCE_NOT_BOUND'
+ for bad in [Portfolio(reader,S,12,P,'c'*64),Portfolio(reader,'d'*64,12,P,M),Portfolio(reader,S,12,'foreign-project-12345678',M)]:
+  try:bad.read('project_evidence_search',{'project_id':'P01','q':'ERP','offset':0})
+  except Closed:pass
+  else:raise AssertionError('foreign source/manifest accepted')
+ for sql in ['SELECT * FROM p34_project_evidence.approvals','SELECT * FROM p34_project_evidence.source_refs','UPDATE p34_project_evidence.manifest SET mapping_manifest_sha256=\'x\'']:
+  with reader() as c:
+   try:c.execute(sql)
+   except psycopg.errors.InsufficientPrivilege:c.rollback()
+   else:raise AssertionError('raw mapping/write allowed')
+ print('PASS native project evidence: distinct approved nodes vs occurrences, explicit hash-verified reveal, no crypto-to-ERP fallback, rejected/review/unmapped/foreign/role/hash/manifest denials, raw tables/write denied, default unbound')
+if __name__=='__main__':main()

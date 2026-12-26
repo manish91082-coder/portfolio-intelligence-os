@@ -29,12 +29,17 @@ jobs:
       - name: Verify frozen source
         run: sha256sum -c SHA256SUMS
       - name: Install synthetic test-only dependencies
-        run: python -m pip install --disable-pip-version-check cryptography==50.0.0 playwright==1.62.0
+        run: python -m pip install --disable-pip-version-check cryptography==50.0.0 playwright==1.62.0 'psycopg[binary]==3.2.13'
       - name: Run owner-scope and synthetic API tests
         run: |
           PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v
           node --check public/app.js
           node --check public/owner-verification.js
+      - name: Verify native disposable project evidence scope
+        run: |
+          test -x "$(pg_config --bindir)/initdb"
+          cd project-evidence
+          bash run-disposable.sh
       - name: Install headless browser
         run: python -m playwright install --with-deps chromium
       - name: Verify synthetic desktop and mobile interaction

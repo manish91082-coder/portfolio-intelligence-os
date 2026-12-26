@@ -64,7 +64,7 @@ class TestOwnerVerification(unittest.TestCase):
   env={'VERCEL':'1','VERCEL_DEPLOYMENT_ID':'dpl_test','VERCEL_URL':O[8:],'VERCEL_ENV':'preview','VERCEL_TARGET_ENV':'preview','VERCEL_PROJECT_ID':'prj_test','P34_EXPECTED_PROJECT_ID':'prj_test','P34_RUNTIME_MODE':'owner-verification','P34_AUTH_BASE':B,'P34_AUTH_COOKIE_NAME':UP,'P34_OWNER_EMAIL':E,'P34_OWNER_USER_ID':U}
   with patch.dict(os.environ,env,clear=True),patch('p34.http.postgres_connector',side_effect=AssertionError('DB')):
    a,db=configured();self.assertIsInstance(a,VerificationOwner);self.assertIsNone(db)
-   for k,v in [('P34_READ_DSN','forbidden'),('P34_SOURCE_SHA256','forbidden'),('P34_TARGET_MESSAGES','1'),('P34_EXPECTED_SOURCE_PROJECT_ID','synthetic-project-12345678'),('VERCEL_ENV','production'),('VERCEL_TARGET_ENV','production'),('VERCEL_PROJECT_ID','prj_other'),('VERCEL_URL','evil.invalid'),('P34_RUNTIME_MODE','disabled')]:
+   for k,v in [('P34_READ_DSN','forbidden'),('P34_SOURCE_SHA256','forbidden'),('P34_TARGET_MESSAGES','1'),('P34_EXPECTED_SOURCE_PROJECT_ID','synthetic-project-12345678'),('P34_EXPECTED_MAPPING_SHA256','a'*64),('VERCEL_ENV','production'),('VERCEL_TARGET_ENV','production'),('VERCEL_PROJECT_ID','prj_other'),('VERCEL_URL','evil.invalid'),('P34_RUNTIME_MODE','disabled')]:
     with patch.dict(os.environ,{k:v}):
      with self.assertRaises(Closed):configured()
 if __name__=='__main__':unittest.main()

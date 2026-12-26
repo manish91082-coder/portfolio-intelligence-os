@@ -1,13 +1,19 @@
 """Fixed owner-read operations for existing P34 PostgreSQL migration schema."""
 import hashlib,re
 class Closed(Exception): pass
-OPS={'summary','projects','context','search','evidence','conversations','conversation','research','science','patents','economics','decisions','tasks','resources','documents','graph','hybrid','agents','automation','audit','recovery'}
+from .project_evidence import project_read,HASH
+OPS={'project_evidence_search','project_evidence','summary','projects','context','search','evidence','conversations','conversation','research','science','patents','economics','decisions','tasks','resources','documents','graph','hybrid','agents','automation','audit','recovery'}
 PROJECT=re.compile(r'P(?:[0-2][0-9]|3[0-4])\Z')
 def exact(v,keys):return type(v) is dict and set(v)==set(keys)
 def string(s,n):return type(s) is str and 0<len(s)<=n and not any(ord(c)<32 for c in s)
 def check(op,args):
  if op not in OPS or type(args) is not dict:raise Closed()
- if op in {'context','decisions','tasks','graph'}:
+ if op in {'project_evidence_search','project_evidence'}:
+  keys=['project_id','q','offset'] if op=='project_evidence_search' else ['project_id','conversation_id','node_id']
+  if not exact(args,keys) or not isinstance(args['project_id'],str) or not PROJECT.fullmatch(args['project_id']):raise Closed()
+  if op=='project_evidence_search' and (not string(args['q'],200) or type(args['offset']) is not int or not 0<=args['offset']<=100000):raise Closed()
+  if op=='project_evidence' and not all(string(args[k],200) for k in ('conversation_id','node_id')):raise Closed()
+ elif op in {'context','decisions','tasks','graph'}:
   if not exact(args,['project_id']) or not PROJECT.fullmatch(args['project_id'] if type(args['project_id']) is str else ''):raise Closed()
  elif op in {'search','research','science','patents','economics','hybrid'}:
   if not exact(args,['q']) or not string(args['q'],200):raise Closed()
@@ -25,10 +31,11 @@ def integer(v):
  if type(v) is not int or v<0:raise Closed()
  return v
 class Portfolio:
- def __init__(self,connect,source_sha,target,expected_source_project):
+ def __init__(self,connect,source_sha,target,expected_source_project,expected_mapping_sha=None):
   if not re.fullmatch(r'[0-9a-f]{64}',source_sha or '') or type(target) is not int or target<1:raise Closed()
   if type(expected_source_project) is not str or not re.fullmatch(r'[a-z][a-z0-9-]{1,63}-[0-9]{8}',expected_source_project):raise Closed()
-  self.connect,self.source,self.target,self.expected_source_project=connect,source_sha,target,expected_source_project
+  if expected_mapping_sha is not None and (type(expected_mapping_sha) is not str or not HASH.fullmatch(expected_mapping_sha)):raise Closed()
+  self.connect,self.source,self.target,self.expected_source_project,self.expected_mapping_sha=connect,source_sha,target,expected_source_project,expected_mapping_sha
  def read(self,op,args):
   check(op,args)
   with self.connect() as conn:
@@ -43,6 +50,7 @@ class Portfolio:
     if cur.fetchall()!=[(self.expected_source_project,self.source)]:raise Closed()
     def rows(sql,params=()):cur.execute(sql,params);return cur.fetchall()
     def recs(rs):return [{'project_id':r[0],**clean_record(r[1])} for r in rs]
+    if op in {'project_evidence_search','project_evidence'}:return project_read(rows,op,args,self.expected_mapping_sha,self.source,self.expected_source_project)
     if op=='summary':
      n,c,p,b=rows('SELECT (SELECT count(*) FROM p34.messages),(SELECT count(*) FROM p34.conversations),(SELECT count(*) FROM p34.project_registry),(SELECT count(*) FROM p34.import_receipts)')[0]
      n,c,p,b=map(integer,(n,c,p,b))

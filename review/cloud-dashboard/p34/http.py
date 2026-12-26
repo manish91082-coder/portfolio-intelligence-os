@@ -51,8 +51,8 @@ def configured():
  if os.getenv('VERCEL')!='1' or not re.fullmatch(r'dpl_[A-Za-z0-9]+',os.getenv('VERCEL_DEPLOYMENT_ID','')) or not re.fullmatch(r'[a-z0-9-]+\.vercel\.app',os.getenv('VERCEL_URL','')) or not re.fullmatch(r'prj_[A-Za-z0-9]+',os.getenv('P34_EXPECTED_PROJECT_ID','')) or os.getenv('P34_RUNTIME_MODE') not in ('owner-test','owner-verification') or os.getenv('VERCEL_ENV')!='preview' or os.getenv('VERCEL_TARGET_ENV')!='preview' or os.getenv('VERCEL_PROJECT_ID')!=os.getenv('P34_EXPECTED_PROJECT_ID') or not os.getenv('P34_EXPECTED_PROJECT_ID') or not os.getenv('VERCEL_URL'):raise Closed()
  origin='https://'+os.environ['VERCEL_URL']
  mode=os.environ['P34_RUNTIME_MODE']
- if mode=='owner-verification' and any(k in os.environ for k in ('P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES','P34_EXPECTED_SOURCE_PROJECT_ID')):raise Closed()
+ if mode=='owner-verification' and any(k in os.environ for k in ('P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES','P34_EXPECTED_SOURCE_PROJECT_ID','P34_EXPECTED_MAPPING_SHA256')):raise Closed()
  auth=(VerificationOwner if mode=='owner-verification' else ManagedOwner)(os.environ['P34_AUTH_BASE'],origin,os.environ['P34_OWNER_USER_ID'],os.environ['P34_AUTH_COOKIE_NAME'],os.environ['P34_OWNER_EMAIL'])
  if mode=='owner-verification':return auth,None
- portfolio=Portfolio(postgres_connector(os.environ['P34_READ_DSN']),os.environ['P34_SOURCE_SHA256'],int(os.environ['P34_TARGET_MESSAGES']),os.environ['P34_EXPECTED_SOURCE_PROJECT_ID'])
+ portfolio=Portfolio(postgres_connector(os.environ['P34_READ_DSN']),os.environ['P34_SOURCE_SHA256'],int(os.environ['P34_TARGET_MESSAGES']),os.environ['P34_EXPECTED_SOURCE_PROJECT_ID'],os.getenv('P34_EXPECTED_MAPPING_SHA256'))
  return auth,portfolio

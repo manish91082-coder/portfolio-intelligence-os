@@ -77,6 +77,10 @@ class Tests(unittest.TestCase):
   self.assertTrue(json.loads(self.req(f,p,{'action':'read','operation':'evidence','args':args},cookie=C)[2])['hash_verified']);db.mismatch=True;d=json.loads(self.req(f,p,{'action':'read','operation':'evidence','args':args},cookie=C)[2]);self.assertFalse(d['hash_verified']);self.assertNotIn('body_text',d)
  def test_unknown_logout_not_success(self):
   f,db,p=self.setup();f.active=True;f.revocation=False;r=self.req(f,p,{'action':'logout'},cookie=C);self.assertEqual(r[0],503);self.assertEqual(json.loads(r[2])['status'],'LOGOUT_NOT_CONFIRMED')
+ def test_unbound_project_evidence_no_new_queries(self):
+  f,db,p=self.setup();f.active=True
+  d=json.loads(self.req(f,p,{'action':'read','operation':'project_evidence_search','args':{'project_id':'P01','q':'synthetic','offset':0}},cookie=C)[2]);self.assertEqual(d['status'],'PROJECT_EVIDENCE_NOT_BOUND');self.assertFalse(any('p34_project_evidence' in sql for sql,_ in db.calls))
+  for args in ({'project_id':'P99','q':'synthetic','offset':0},{'project_id':'P01','q':'synthetic','offset':-1},{'project_id':'P01','q':'synthetic','offset':0,'auto_route':True}):self.assertEqual(self.req(f,p,{'action':'read','operation':'project_evidence_search','args':args},cookie=C)[0],503)
  def test_no_execution_gates(self):
   f,db,p=self.setup();f.active=True;d=json.loads(self.req(f,p,{'action':'read','operation':'agents','args':{}},cookie=C)[2]);self.assertFalse(d['execution_authorized']);self.assertEqual(d['status'],'NOT_VERIFIED')
 if __name__=='__main__':unittest.main()

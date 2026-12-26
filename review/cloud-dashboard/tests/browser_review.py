@@ -4,7 +4,7 @@ from playwright.sync_api import sync_playwright
 import json,os
 ROOT=Path(__file__).resolve().parents[1]/'public';SITE='https://p34-fixture.invalid'
 def run(browser,width):
- context=browser.new_context(viewport={'width':width,'height':900},service_workers='block'); state={'signed':False,'ops':[],'unexpected':[]}; errors=[]
+ context=browser.new_context(viewport={'width':width,'height':900},service_workers='block'); state={'signed':False,'ops':[],'unexpected':[],'project_requests':[]}; errors=[]
  def route(r):
   url=r.request.url
   if not url.startswith(SITE+'/'):state['unexpected'].append(url);r.abort();return
@@ -19,6 +19,13 @@ def run(browser,width):
     state['ops'].append(op)
     if op=='summary':d={'messages':2,'target_messages':4,'conversations':1,'projects':1,'import_batches':1,'migration_verified_complete':False}
     elif op in ('projects','context','decisions','tasks','graph'):d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL'}],'authority':'Synthetic historical registry only'}
+    elif op=='project_evidence_search':
+     state['project_requests'].append((op,b['args']));assert b['args']['project_id']=='P34'
+     if b['args']['q']=='wrong-project':d={'status':'NO_APPROVED_MATCH','approved_conversation_mappings':1,'matching_source_ref_occurrences':0,'page_verified_nodes':0,'evidence':[]}
+     else:d={'status':'APPROVED_HISTORICAL_MATCHES','approved_conversation_mappings':1,'matching_source_ref_occurrences':2,'page_verified_nodes':1,'evidence':[{'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','decision_status':'APPROVED_PRIMARY','hash_verified':True,'ref_occurrences':2}],'authority':'Historical approved mapping only'}
+    elif op=='project_evidence':
+     state['project_requests'].append((op,b['args']));assert b['args']=={'project_id':'P34','conversation_id':'c','node_id':'project-node'}
+     d={'evidence':[{'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','body_text':'Verified project-only evidence','hash_verified':True}],'authority':'Historical source only'}
     elif op=='conversations':d={'items':[{'conversation_id':'c','title':'Synthetic conversation'}],'limit':50}
     elif op=='evidence':d={'title':'Synthetic evidence','body_text':'<img src=x onerror=alert(1)>','hash_verified':True}
     elif op in ('conversation','search','research','science','patents','economics','hybrid'):d={'evidence':[{'conversation_id':'c','node_id':'n','title':'Synthetic evidence','excerpt':'Synthetic text'}],'authority':'Synthetic lexical search'}
@@ -32,9 +39,12 @@ def run(browser,width):
  page.locator('#q').fill('synthetic')
  for b in page.locator('#modules button').all():
   op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert op in state['ops'][count:],op
+ page.locator('#project-q').fill('wrong-project');page.locator('#project-evidence-form button').click();page.get_by_text('NO_APPROVED_MATCH',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence_search'
+ page.locator('#project-q').fill('synthetic');page.locator('#project-evidence-form button').click();page.get_by_text('Approved project source',exact=True).wait_for();assert page.locator('#out').get_by_text('Verified project-only evidence').count()==0
+ page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence'
  page.locator('[data-op=conversations]').click();page.get_by_role('button',name='बातचीत खोलें').click();page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('<img src=x onerror=alert(1)>',exact=True).wait_for();assert page.locator('#out img').count()==0
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();assert page.locator('[data-op=projects]').inner_text()=='Portfolio';page.locator('#logout').click();page.locator('#login').wait_for();assert page.locator('#out').inner_text()=='' and page.locator('#metrics').inner_text()==''
- assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 18 controls, session, partial counts, conversation/evidence, escaped markup, bilingual, logout, no overflow/network')
+ assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 18 controls, session, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.getenv('P34_CHROMIUM_EXECUTABLE') or None,headless=True,args=['--no-sandbox','--disable-background-networking'])
  try:
