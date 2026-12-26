@@ -33,6 +33,12 @@ class TestOwnerReset(unittest.TestCase):
   self.assertEqual(self.req(f,{'action':'session'},C)[0],200)
   self.assertEqual(self.req(f,{'action':'read','operation':'summary','args':{}},C)[0],403)
   self.assertEqual(self.req(f,{'action':'logout'},C)[0],200)
+ def test_initial_password_on_existing_verified_credential_without_password(self):
+  f=ResetFixture();f.password=None
+  self.assertEqual(self.req(f,{'action':'login','email':E,'password':'anything-synthetic'})[0],401)
+  self.assertEqual(self.req(f,{'action':'password-reset-send','email':E})[0],200)
+  self.assertEqual(self.req(f,{'action':'password-reset-confirm','email':E,'otp':'654321','password':'new-synthetic-password'})[0],200)
+  self.assertEqual(self.req(f,{'action':'login','email':E,'password':'new-synthetic-password'})[0],200)
  def test_wrong_expired_replayed_reset_code(self):
   f=ResetFixture();b={'action':'password-reset-confirm','email':E,'otp':'654321','password':'new-synthetic-password'}
   self.assertEqual(self.req(f,b)[0],401)
