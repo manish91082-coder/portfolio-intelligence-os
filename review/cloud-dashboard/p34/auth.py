@@ -122,3 +122,22 @@ class VerificationOwner(ManagedOwner):
    d=read_json(raw)
    return status==200 and isinstance(d,dict) and not d.get('error') and (d.get('status') is True or d.get('success') is True)
   except Exception:return False
+
+ def signin_code_request(self,email):
+  """Explicit owner-only passwordless sign-in request; provider signup stays disabled."""
+  if type(email) is not str or email.casefold()!=self.owner_email:return False
+  status,h,raw=self.request('/email-otp/send-verification-otp','POST',{'email':self.owner_email,'type':'sign-in'})
+  try:return status==200 and read_json(raw).get('success') is True
+  except Exception:return False
+ def signin_code_confirm(self,email,otp):
+  if type(email) is not str or email.casefold()!=self.owner_email or type(otp) is not str or not re.fullmatch(r'[0-9]{6}',otp):return None
+  status,h,raw=self.request('/sign-in/email-otp','POST',{'email':self.owner_email,'otp':otp})
+  if status!=200:return None
+  cookies=[v.split(';')[0].split('=',1)[1] for v in h.get('set-cookie',[]) if v.startswith(self.upstream+'=')]
+  if len(cookies)!=1 or not COOKIE_RE.fullmatch(cookies[0]):return None
+  c=cookies[0]
+  if not self.current(c):
+   try:self.request('/sign-out','POST',{},cookie=c)
+   except Exception:pass
+   return None
+  return c

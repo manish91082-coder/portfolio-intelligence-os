@@ -24,6 +24,13 @@ def handler(method,path,headers,raw,auth,portfolio):
   if commissioning and exact(b,['action','email','otp','password']) and b['action']=='password-reset-confirm':
    if c or not string(b['email'],254) or not isinstance(b['otp'],str) or not re.fullmatch(r'[0-9]{6}',b['otp']) or not string(b['password'],128) or len(b['password'])<12:return respond(400,{'status':'INVALID'})
    return respond(200,{'status':'PASSWORD_RESET_SUBMITTED_SIGN_IN'}) if auth.password_reset(b['email'],b['otp'],b['password']) else respond(401,{'status':'DENIED'})
+  if commissioning and exact(b,['action','email']) and b['action']=='signin-code-send':
+   if c or not string(b['email'],254):return respond(400,{'status':'INVALID'})
+   return respond(200,{'status':'SIGNIN_CODE_REQUEST_ACCEPTED'}) if auth.signin_code_request(b['email']) else respond(401,{'status':'DENIED'})
+  if commissioning and exact(b,['action','email','otp']) and b['action']=='signin-code-confirm':
+   if c or not string(b['email'],254) or not isinstance(b['otp'],str) or not re.fullmatch(r'[0-9]{6}',b['otp']):return respond(400,{'status':'INVALID'})
+   v=auth.signin_code_confirm(b['email'],b['otp'])
+   return respond(200,{'status':'AUTHENTICATED'},set_cookie(v)) if v else respond(401,{'status':'DENIED'})
   if commissioning and isinstance(b,dict) and b.get('action')=='read':return respond(403,{'status':'PRIVATE_DATA_NOT_BOUND'})
   if exact(b,['action','email','password']) and b['action']=='login':
    if not string(b['email'],254) or not string(b['password'],128) or c:return respond(400,{'status':'INVALID'})
