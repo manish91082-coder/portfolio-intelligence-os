@@ -87,6 +87,7 @@ def postgres_connector(dsn):
  # No owner connection or arbitrary URL chosen from browser.
  from urllib.parse import urlsplit,parse_qs
  import psycopg
- u=urlsplit(dsn);params=parse_qs(u.query)
+ u=urlsplit(dsn);params=parse_qs(u.query,keep_blank_values=True,strict_parsing=True)
  if u.scheme not in ('postgresql','postgres') or u.username!='p34_dashboard_reader' or not u.hostname or not u.hostname.endswith('.neon.tech') or u.path!='/portfolio' or u.fragment or not u.password or u.port not in (None,5432) or set(params)-{'sslmode','channel_binding'} or params.get('sslmode')!=['verify-full'] or params.get('channel_binding')!=['require']:raise Closed()
- return lambda:psycopg.connect(dsn,connect_timeout=5,application_name='p34-dashboard-read')
+ if psycopg.pq.version()<160000:raise Closed()
+ return lambda:psycopg.connect(dsn,connect_timeout=5,application_name='p34-dashboard-read',sslmode='verify-full',sslrootcert='system',channel_binding='require')

@@ -42,6 +42,11 @@ def data():
   c.execute('GRANT USAGE ON SCHEMA p34,p34_project_evidence TO p34_dashboard_reader')
   c.execute('GRANT SELECT ON p34.messages,p34.conversations,p34.project_registry,p34.import_receipts,p34.runtime_identity,p34_project_evidence.manifest,p34_project_evidence.approved_nodes,p34_project_evidence.approved_mapping_counts TO p34_dashboard_reader')
 def main():
+ assert psycopg.pq.version()>=160000
+ from psycopg.conninfo import make_conninfo,conninfo_to_dict
+ opts=conninfo_to_dict(make_conninfo('postgresql://p34_dashboard_reader:synthetic-only@ep-fixture.neon.tech/portfolio?sslmode=verify-full&channel_binding=require',sslrootcert='system'))
+ assert opts['sslmode']=='verify-full' and opts['channel_binding']=='require' and opts['sslrootcert']=='system'
+ print('PASS libpq version and TLS parameters parsed without network',psycopg.pq.version())
  data();p=Portfolio(reader,S,12,P,M)
  def search(project,q,offset=0):return p.read('project_evidence_search',{'project_id':project,'q':q,'offset':offset})
  def reveal(project,conv,n='n1'):return p.read('project_evidence',{'project_id':project,'conversation_id':conv,'node_id':n})

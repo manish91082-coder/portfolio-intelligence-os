@@ -1,7 +1,9 @@
 import unittest,json
 import test_owner_verification as helper
 from test_owner_verification import OwnerFixture
-from test_cloud import Fixture,E,O,UP,C
+from test_cloud import Fixture,E,O,UP,C,U,B,DB,H,SOURCE_PROJECT
+from p34.auth import ManagedOwner
+from p34.backend import Portfolio
 class OTPFixture(OwnerFixture):
  def __init__(self):
   super().__init__();self.verified=True;self.signin_sent=False;self.signin_used=False
@@ -42,6 +44,19 @@ class TestOwnerOTP(unittest.TestCase):
   ({'action':'signin-code-confirm','email':E,'otp':'abc'},None,O),({'action':'signin-code-confirm','email':E,'otp':'987654','name':'unwanted'},None,O)]
   for b,c,o in cases:
    f=OTPFixture();self.assertGreaterEqual(self.req(f,b,c,o)[0],400);self.assertFalse(f.calls)
- def test_normal_dashboard_mode_rejects_otp_feature(self):
-  f=Fixture();self.assertEqual(self.req(f,{'action':'signin-code-send','email':E})[0],401);self.assertFalse(f.calls)
+ def test_normal_dashboard_owner_otp_read_with_mapping_unbound(self):
+  f=OTPFixture();f.auth=ManagedOwner(B,O,U,UP,E,f.call);db=DB();p=Portfolio(lambda:db,H,4,SOURCE_PROJECT)
+  self.assertEqual(self.req(f,{'action':'signin-code-send','email':E},db=p)[0],200);self.assertFalse(db.calls)
+  self.assertEqual(self.req(f,{'action':'signin-code-confirm','email':E,'otp':'987654'},db=p)[0],200);self.assertFalse(db.calls)
+  self.assertEqual(self.req(f,{'action':'session'},C,db=p)[0],200)
+  r=self.req(f,{'action':'read','operation':'summary','args':{}},C,db=p);self.assertEqual(r[0],200);self.assertEqual(json.loads(r[2])['messages'],2)
+  r=self.req(f,{'action':'read','operation':'project_evidence_search','args':{'project_id':'P01','q':'ERP','offset':0}},C,db=p);self.assertEqual(json.loads(r[2])['status'],'PROJECT_EVIDENCE_NOT_BOUND')
+  self.assertEqual(self.req(f,{'action':'logout'},C,db=p)[0],200)
+  self.assertEqual(self.req(f,{'action':'read','operation':'summary','args':{}},C,db=p)[0],401)
+ def test_dashboard_otp_rejects_foreign_verification_and_reset(self):
+  f=OTPFixture();f.auth=ManagedOwner(B,O,U,UP,E,f.call)
+  for b in ({'action':'password-reset-send','email':E},{'action':'verification-send','email':E},{'action':'signin-code-send','email':'foreign@example.test'}):
+   self.assertEqual(self.req(f,b)[0],401)
+  self.assertFalse(f.calls)
+  f.verified=False;self.req(f,{'action':'signin-code-send','email':E});self.assertEqual(self.req(f,{'action':'signin-code-confirm','email':E,'otp':'987654'})[0],401);self.assertFalse(f.active)
 if __name__=='__main__':unittest.main()

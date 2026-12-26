@@ -4,14 +4,19 @@ from playwright.sync_api import sync_playwright
 import json,os
 ROOT=Path(__file__).resolve().parents[1]/'public';SITE='https://p34-fixture.invalid'
 def run(browser,width):
- context=browser.new_context(viewport={'width':width,'height':900},service_workers='block'); state={'signed':False,'ops':[],'unexpected':[],'project_requests':[]}; errors=[]
+ context=browser.new_context(viewport={'width':width,'height':900},service_workers='block'); state={'signed':False,'ops':[],'unexpected':[],'project_requests':[],'auth_actions':[],'otp_sent':False}; errors=[]
  def route(r):
   url=r.request.url
   if not url.startswith(SITE+'/'):state['unexpected'].append(url);r.abort();return
   path=url.removeprefix(SITE)
   if path=='/api/portfolio':
    b=r.request.post_data_json;a=b['action'];op=b.get('operation')
-   if a=='login':state['signed']=True;d={'status':'AUTHENTICATED'}
+   state['auth_actions'].append(a)
+   if a=='signin-code-send':
+    assert b=={'action':a,'email':'owner@example.test'};state['otp_sent']=True;d={'status':'SIGNIN_CODE_REQUEST_ACCEPTED'}
+   elif a=='signin-code-confirm':
+    assert state['otp_sent'] and b=={'action':a,'email':'owner@example.test','otp':'987654'};state['signed']=True;d={'status':'AUTHENTICATED'}
+   elif a=='login':state['signed']=True;d={'status':'AUTHENTICATED'}
    elif a=='logout':state['signed']=False;d={'status':'SIGNED_OUT'}
    elif not state['signed']:r.fulfill(status=401,json={'status':'AUTHENTICATION_REQUIRED'});return
    elif a=='session':d={'status':'AUTHENTICATED'}
@@ -35,7 +40,13 @@ def run(browser,width):
   assets={'/':('index.html','text/html'),'/app.js':('app.js','application/javascript'),'/style.css':('style.css','text/css')}
   if path not in assets:state['unexpected'].append(path);r.abort();return
   name,typ=assets[path];r.fulfill(status=200,content_type=typ,body=(ROOT/name).read_bytes())
- context.route('**/*',route);page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)));page.goto(SITE+'/');page.locator('#login').wait_for();page.locator('#email').fill('owner@example.test');page.locator('#password').fill('synthetic-only');page.locator('#login-form button').click();page.locator('#metrics article').first.wait_for();assert '2 / 4' in page.locator('#migration').inner_text();assert page.locator('#modules button').count()==18
+ context.route('**/*',route);page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)));
+ with page.expect_response(lambda r:r.url==SITE+'/api/portfolio' and r.request.post_data_json.get('action')=='session'):
+  page.goto(SITE+'/')
+ page.locator('#login').wait_for();assert 'signin-code-send' not in state['auth_actions']
+ page.locator('#email').fill('owner@example.test');page.locator('#signin-code-send').click();page.get_by_text('साइन-इन कोड अनुरोध स्वीकार।',exact=True).wait_for()
+ page.locator('#signin-code').fill('987654');page.locator('#signin-code-form button').click();page.locator('#metrics article').first.wait_for();assert page.locator('#signin-code').input_value()=='';assert '2 / 4' in page.locator('#migration').inner_text();assert page.locator('#modules button').count()==18
+ page.reload();page.locator('#metrics article').first.wait_for();assert state['auth_actions'].count('signin-code-send')==1
  page.locator('#q').fill('synthetic')
  for b in page.locator('#modules button').all():
   op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");assert op in state['ops'][count:],op
@@ -44,7 +55,7 @@ def run(browser,width):
  page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence'
  page.locator('[data-op=conversations]').click();page.get_by_role('button',name='बातचीत खोलें').click();page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('<img src=x onerror=alert(1)>',exact=True).wait_for();assert page.locator('#out img').count()==0
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();assert page.locator('[data-op=projects]').inner_text()=='Portfolio';page.locator('#logout').click();page.locator('#login').wait_for();assert page.locator('#out').inner_text()=='' and page.locator('#metrics').inner_text()==''
- assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 18 controls, session, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
+ assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 18 controls, explicit dashboard OTP/reload, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.getenv('P34_CHROMIUM_EXECUTABLE') or None,headless=True,args=['--no-sandbox','--disable-background-networking'])
  try:
