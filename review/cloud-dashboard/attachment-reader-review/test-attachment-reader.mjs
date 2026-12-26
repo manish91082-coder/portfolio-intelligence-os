@@ -1,0 +1,38 @@
+import fs from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href);const db=await PGlite.create();const A='p34_attachment_review';
+const H=s=>createHash('sha256').update(s).digest('hex'), s=H('snapshot'),r=H('runtime'),c=H('conv'),f=H('ref'),l=H('loc'),b=H('blob');
+const q=(s,p=[])=>db.query(s,p),deny=async(s,p=[])=>{await assert.rejects(()=>q(s,p));checks++};let checks=0;
+try{
+ await db.exec("CREATE SCHEMA p34;CREATE TABLE p34.messages(id int);CREATE TABLE p34.runtime_identity(singleton boolean,project_id text,source_sha256 text);CREATE ROLE p34_dashboard_reader LOGIN NOINHERIT;CREATE ROLE outsider NOLOGIN;");
+ await q("INSERT INTO p34.runtime_identity VALUES(true,'synthetic-project',$1)",[r]);
+ await db.exec('BEGIN;'+fs.readFileSync(process.env.ATTACHMENT_SCHEMA,'utf8')+'COMMIT;');
+ await db.exec(fs.readFileSync(new URL('attachment-reader.review.sql',import.meta.url),'utf8'));
+ await q(`INSERT INTO ${A}.snapshot VALUES($1,$2,$3,$4,$5,'synthetic-project')`,[s,H('archive'),H('report'),H('index'),r]);
+ await q(`INSERT INTO ${A}.blob VALUES($1,$2,9)`,[s,b]);
+ await q(`INSERT INTO ${A}.locator VALUES($1,$2,$3,'12345678','JPEG',true,false)`,[s,l,b]);
+ await q(`INSERT INTO ${A}.source_ref VALUES($1,$2,$3,$4,$5,'EXACT_LOCATOR',$6)`,[s,f,c,H('node'),H('pointer'),l]);
+ const digest=(await q(`SELECT ${A}.rowset_sha($1) AS d`,[s])).rows[0].d;
+ await db.exec('BEGIN ISOLATION LEVEL SERIALIZABLE');
+ await q(`INSERT INTO ${A}.admission VALUES($1,$2,1,1,0,1,$3)`,[s,digest,H('receipt')]);await db.exec('COMMIT');
+ await q(`INSERT INTO ${A}.reader_admission VALUES(true,$1,$2,$3,false)`,[s,digest,H('independent owner review')]);
+ await assert.rejects(()=>db.exec(fs.readFileSync(new URL('attachment-grants.review.sql',import.meta.url),'utf8')));checks++;
+ await q(`UPDATE ${A}.reader_admission SET enabled=true`);
+ await db.exec(fs.readFileSync(new URL('attachment-grants.review.sql',import.meta.url),'utf8'));
+ await db.exec('SET ROLE p34_dashboard_reader');
+ assert.equal((await q(`SELECT * FROM ${A}.reader_summary($1)`,[s])).rows.length,0);checks++;await db.exec('RESET ROLE');
+ await db.exec('SET SESSION AUTHORIZATION p34_dashboard_reader');
+ const v=(await q(`SELECT * FROM ${A}.reader_summary($1)`,[s])).rows[0];assert.deepEqual(Object.values(v).map(Number),[1,1,0,0,1,0,0]);checks++;
+ const p=(await q(`SELECT * FROM ${A}.reader_conversation_page($1,$2)`,[s,c])).rows;assert.equal(p.length,1);assert.deepEqual(Object.keys(p[0]),['ref_sha','link_state','prefix_kind','bytes']);checks++;
+ assert.equal((await q(`SELECT * FROM ${A}.reader_conversation_page($1,$2,NULL,101)`,[s,c])).rows.length,0);checks++;
+ assert.equal((await q(`SELECT * FROM ${A}.reader_conversation_page($1,$2)`,[s,H('foreign')])).rows.length,0);checks++;
+ assert.equal((await q(`SELECT * FROM ${A}.reader_summary($1)`,[H('unknown snapshot')])).rows.length,0);checks++;
+ await deny(`SELECT * FROM ${A}.locator`);await deny(`SELECT * FROM ${A}.summary($1)`,[s]);await deny(`UPDATE ${A}.reader_admission SET enabled=false`);await deny(`SELECT ${A}.reader_context($1)`,[s]);
+ await db.exec('SET SESSION AUTHORIZATION postgres');
+ await q(`UPDATE ${A}.reader_admission SET enabled=false`);
+ await db.exec('SET SESSION AUTHORIZATION p34_dashboard_reader');assert.equal((await q(`SELECT * FROM ${A}.reader_summary($1)`,[s])).rows.length,0);checks++;await db.exec('SET SESSION AUTHORIZATION postgres');
+ await db.exec('SET ROLE outsider');await deny(`SELECT * FROM ${A}.reader_summary($1)`,[s]);await db.exec('RESET ROLE');
+ console.log('Attachment reader gateway synthetic checks PASS',checks);
+}finally{await db.close()}

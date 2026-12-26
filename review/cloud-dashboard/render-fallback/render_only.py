@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit
 BASE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(BASE))
-BASE_MANIFEST='8b8fcea97275f8d1617f359b189d51fd7b6e69e46eb9d9c545216add3931f419'
+BASE_MANIFEST='ff8a683657bdbc90224a66efd7ffde3b3c717aab6bb0c163df854045a747f341'
 STATIC={'/':('index.html','text/html; charset=utf-8'),'/index.html':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','application/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8')}
 def check_base():
  mf=(BASE/'SHA256SUMS').read_bytes()

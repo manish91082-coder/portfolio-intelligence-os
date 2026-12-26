@@ -1,4 +1,4 @@
-name: P34 owner review UI and isolated native fixtures
+name: P34 owner review UI and five isolated native fixtures
 on:
   push:
     branches: [p34-render-owner-review-20261226]
@@ -74,6 +74,9 @@ jobs:
           node --check native-fixture-harness/native-pg-adapter.mjs
           node --check attachment-pg-review/test-local.mjs
           node --check intelligence-review-v2/test-synthetic.mjs
+          node --check attachment-reader-review/test-attachment-reader.mjs
+          node --check increment-reader-transport-v2/test-v1-metadata.mjs
+          node --check increment-reader-transport-v2/test-v2-transport.mjs
       - name: Install exact generic test dependencies
         working-directory: review/cloud-dashboard/native-fixture-harness
         run: npm ci --ignore-scripts --omit=optional --no-audit --no-fund
@@ -81,7 +84,7 @@ jobs:
         env:
           POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
         run: docker pull "$POSTGRES_IMAGE"
-      - name: Run exact PostgreSQL 17.12 native synthetic fixtures with no network
+      - name: Run five exact PostgreSQL 17.12 native synthetic fixtures with no network
         env:
           POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
         shell: bash
