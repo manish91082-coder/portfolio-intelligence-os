@@ -1,5 +1,6 @@
 """Native PostgreSQL synthetic proof. Requires owned socket set by run-disposable.sh."""
 import os,hashlib,sys,psycopg
+from datetime import datetime,timezone
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from p34.backend import Portfolio,Closed
@@ -12,7 +13,7 @@ def data():
  with connect() as c:
   c.execute("CREATE SCHEMA p34")
   c.execute("CREATE TABLE p34.messages(conversation_id text,node_id text,author_role text,body_text text,body_sha256 text, PRIMARY KEY(conversation_id,node_id))")
-  c.execute("CREATE TABLE p34.conversations(conversation_id text PRIMARY KEY,title text,updated_at timestamptz)")
+  c.execute("CREATE TABLE p34.conversations(conversation_id text PRIMARY KEY,title text,updated_at double precision)")
   c.execute("CREATE TABLE p34.project_registry(project_id text,record jsonb)")
   c.execute("CREATE TABLE p34.import_receipts(id int)")
   c.execute("INSERT INTO p34.project_registry VALUES('P00','{}'),('P01','{}'),('P02','{}')")
@@ -21,7 +22,7 @@ def data():
   c.execute(Path(__file__).with_name('schema.review.sql').read_text())
   c.execute("INSERT INTO p34_project_evidence.manifest VALUES(true,%s,%s,%s)",(M,S,P))
   def node(conv,n,text,role='user',stored=None):
-   c.execute("INSERT INTO p34.conversations VALUES(%s,%s,now()) ON CONFLICT DO NOTHING",(conv,'Synthetic '+conv))
+   c.execute("INSERT INTO p34.conversations VALUES(%s,%s,EXTRACT(EPOCH FROM now())::double precision) ON CONFLICT DO NOTHING",(conv,'Synthetic '+conv))
    c.execute("INSERT INTO p34.messages VALUES(%s,%s,%s,%s,%s)",(conv,n,role,text,stored or sha(text)))
   def approve(p,conv,state,allow):c.execute("INSERT INTO p34_project_evidence.approvals VALUES(%s,%s,%s,%s,%s)",(p,conv,state,allow,sha(p+conv+state)))
   def ref(p,conv,n,text,occ,role='user',stored=None,review_scope='APPROVED_MAPPING_EVIDENCE',decision=None):
@@ -130,7 +131,7 @@ def main():
  # Timeline order uses the already granted conversation timestamp (not message time). Explicit synthetic dates with null/ties and 21 candidates, one tamper.
  with connect() as c:
   for i in range(21):
-   cid=f'timeline-{i:02d}';body='Fictional timeline node '+str(i);digest=sha(body);decision=sha('P00'+cid);stamp=None if i==0 else '2026-01-02T04:05:06.123456+05:30' if i in (19,20) else '2026-01-01T00:00:00+00:00'
+   cid=f'timeline-{i:02d}';body='Fictional timeline node '+str(i);digest=sha(body);decision=sha('P00'+cid);stamp=None if i==0 else datetime.fromisoformat('2026-01-02T04:05:06.123456+05:30' if i in (19,20) else '2026-01-01T00:00:00+00:00').timestamp()
    c.execute('INSERT INTO p34.conversations VALUES(%s,%s,%s)',(cid,'Synthetic '+cid,stamp))
    c.execute('INSERT INTO p34.messages VALUES(%s,%s,%s,%s,%s)',(cid,'n','user',body if i!=18 else 'Tampered fixture',digest))
    c.execute('INSERT INTO p34_project_evidence.approvals VALUES(%s,%s,%s,%s,%s)',('P00',cid,'APPROVED_PRIMARY',True,decision))
@@ -149,5 +150,19 @@ def main():
   except Closed:pass
   else:raise AssertionError('invalid timeline mode accepted')
  assert Portfolio(reader,S,12,P).read('project_evidence_browse',ta)['status']=='PROJECT_EVIDENCE_NOT_BOUND'
- print('PASS native timeline: current scope, explicit UTC/ties/null, omitted rows, stable paging, legacy shape, malformed order denied')
+ # Live-schema regression: no datetime fixture conceals float behavior. Invalid verified values fail the entire page; legacy browse rejects no date.
+ with reader() as c:
+  assert c.execute("SELECT pg_typeof(updated_at)::text FROM p34.conversations WHERE conversation_id='timeline-19'").fetchone()[0]=='double precision'
+ for bad in (1767306906123.456,float('nan'),float('inf'),float('-inf'),946684799.0,4102444800.0):
+  with connect() as c:c.execute("UPDATE p34.conversations SET updated_at=%s WHERE conversation_id='timeline-19'",(bad,))
+  # For negative/out-of-range dates, the invalid candidate may sort onto either page.
+  rejected=0
+  for off in (0,20):
+   try:p.read('project_evidence_browse',{**ta,'offset':off})
+   except Closed:rejected+=1
+  assert rejected>=1, 'invalid timestamp was not denied'
+  assert 'order' not in p.read('project_evidence_browse',{'project_id':'P00','offset':0})
+ with connect() as c:c.execute("UPDATE p34.conversations SET updated_at=%s WHERE conversation_id='timeline-19'",(datetime.fromisoformat('2026-01-02T04:05:06.123456+05:30').timestamp(),))
+ assert p.read('project_evidence_browse',ta)==one and p.read('project_evidence_browse',{**ta,'offset':20})==two
+ print('PASS native timeline exact double precision epoch-seconds schema, UTC/ties/null, reject millis/NaN/Infinity/range, omitted rows, stable paging, legacy untouched')
 if __name__=='__main__':main()

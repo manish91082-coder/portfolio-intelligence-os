@@ -101,7 +101,7 @@ class TimelineReadTests(unittest.TestCase):
   for a in ({**good,'order':'other'},{**good,'order':None},{**good,'offset':1},{**good,'extra':True}):
    with self.assertRaises(Closed):check('project_evidence_browse',a)
   with self.assertRaises(Closed):check('project_evidence_search',{**good,'q':'x'})
-  h=hashlib.sha256(b'Fixture timeline').hexdigest(); stamp=datetime(2026,1,2,4,5,6,123456,tzinfo=timezone(timedelta(hours=5,minutes=30))); calls=[]
+  h=hashlib.sha256(b'Fixture timeline').hexdigest(); stamp=datetime(2026,1,2,4,5,6,123456,tzinfo=timezone(timedelta(hours=5,minutes=30))).timestamp(); calls=[]
   def rows(sql,params=()):
    calls.append((sql,params))
    if 'manifest WHERE' in sql:return [(H,H,SOURCE_PROJECT)]
@@ -112,5 +112,7 @@ class TimelineReadTests(unittest.TestCase):
   d=project_read(rows,'project_evidence_browse',good,H,H,SOURCE_PROJECT); self.assertEqual(d['order'],good['order']); self.assertEqual(d['evidence'][0]['conversation_updated_at'],'2026-01-01T22:35:06.123456Z'); self.assertNotIn('body_text',d['evidence'][0]); self.assertIn('c.updated_at DESC NULLS LAST,v.conversation_id,v.node_id',calls[-1][0]); self.assertEqual(calls[-1][1],('P01',20,0))
   old=project_read(rows,'project_evidence_browse',{'project_id':'P01','offset':0},H,H,SOURCE_PROJECT); self.assertNotIn('order',old);self.assertNotIn('conversation_updated_at',old['evidence'][0]);self.assertNotIn('c.updated_at',calls[-1][0])
   stamp=None;d=project_read(rows,'project_evidence_browse',good,H,H,SOURCE_PROJECT);self.assertIsNone(d['evidence'][0]['conversation_updated_at'])
-  stamp=datetime(2026,1,1)
-  with self.assertRaises(Closed):project_read(rows,'project_evidence_browse',good,H,H,SOURCE_PROJECT)
+  for stamp in (1767306906123.456, float('nan'),float('inf'),float('-inf'),True,'1767306906',datetime(2026,1,1,tzinfo=timezone.utc),946684799.0,4102444800.0,10**400):
+   with self.subTest(stamp=repr(stamp)):
+    with self.assertRaises(Closed):project_read(rows,'project_evidence_browse',good,H,H,SOURCE_PROJECT)
+    self.assertNotIn('order',project_read(rows,'project_evidence_browse',{'project_id':'P01','offset':0},H,H,SOURCE_PROJECT))
