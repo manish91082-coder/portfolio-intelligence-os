@@ -1,11 +1,14 @@
 7c4d0115c2858d17323599949c1c2f835d9d78d3271ec9a577929491e3731ccb  ./OWNER_VERIFICATION_REVIEW.md
-7bbf7269b496a519890e7eb23b04044b5d85e40c37f8a10d824b166118e7a89a  ./READ_ME_FOR_REVIEW.md
+3849e7e041cf743fa48bf062800f14b206ebc77442fda1718895622d6a6cbc51  ./READ_ME_FOR_REVIEW.md
 7a18de63ecaf1b4befc6faff6f2b95f3b8ffe995ab05487efe96a4715fd3c843  ./api/portfolio.py
 8a40d880c1fe01533e11956fc5feadc62a11cb8a051110980120cf459d7c3e78  ./attachment-pg-review/schema.review.sql
 b26f2d6611c439af2fd3b793769fee514b8039b190ea3965e05b3dbfe1e4b29b  ./attachment-pg-review/test-local.mjs
 8c22d0eb5fd75685d165481cfa32fb9ecd7eb3dfcabb07655e5969307b1b1c9e  ./attachment-reader-review/attachment-grants.review.sql
 a16842ef73b332f02167b6fb5c85999dfecf2a364d340efacb1a0ef2ae21dc71  ./attachment-reader-review/attachment-reader.review.sql
 180fec85115534237d56843e141e9cc5c0a58a89e55057a5d1a3e703c56400fe  ./attachment-reader-review/test-attachment-reader.mjs
+a08deb413ed29e4a7681989951096ca5f93c515b8dc783f9ad24b2f1d85e09b6  ./canonical-source-association-review/README.md
+12d289da056207bbe53762af384768b95edd7616b8ce4f10416173149067771a  ./canonical-source-association-review/schema.review.sql
+c07db8863c8e7ff6364bb20355b562d6483ab67dad3005fe95925ea4206f9f50  ./canonical-source-association-review/test-native.mjs
 f46d96bf349cceeee242637c7312c2c1e2c2ff90230924dd1322df4655d36040  ./increment-reader-transport-v2/increment001-grants.review.sql
 6ad0cdf21bf3ab71258b8f35ddd842ec91f7ee642f7cc1bc433c35784c7d60a9  ./increment-reader-transport-v2/increment001-metadata.review.sql
 7aea5e352254a265109bc7f22040144ba1e45b92d54ee3c5ce62cd3d18e08bb6  ./increment-reader-transport-v2/increment001-schema.review.sql
@@ -24,7 +27,7 @@ a0ec23d7d5fe1434d017027969e614ba68c22a3c1731cacfc19b07270dedc96a  ./multi-captur
 6606a47084d3d96e99ab95fb6808a99d8675e220c4bc37da2a9a9bc511904415  ./native-fixture-harness/native-pg-adapter.mjs
 f4ceca6ac937190678b1bb09445ab29fc87dab9888fc60b43ac7319dad246ab3  ./native-fixture-harness/package-lock.json
 406021588be1b13bfb79e89d13b513e207b0ef103a4f06e619809fac6cfbae22  ./native-fixture-harness/package.json
-29aa83c3c5daabe434c37e962264a7dd3081e608e8926ef9d3974631d8478794  ./native-fixture-harness/run-native-fixtures.sh
+51c311d1c3032041f4dd747f2bfdd41a4bc229fb1f58b06a6cc20aa80484829a  ./native-fixture-harness/run-native-fixtures.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./p34/__init__.py
 65ec0a118bdab3699ca14f4a2650bb4bfd391f6bc0ca220ff9f1f5724d8e4687  ./p34/auth.py
 7dff4a6c34acef5b3944bd2f3706ed6f1f08910ba520fba5ac473e68c64518aa  ./p34/backend.py

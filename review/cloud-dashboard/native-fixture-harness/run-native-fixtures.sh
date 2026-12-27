@@ -37,4 +37,5 @@ run_one portfolio "$INCREMENT/test-v2-transport.mjs" "V2_SCHEMA=$INCREMENT/incre
 run_one portfolio "$BASE/registry-overlay-review/test-reader.mjs"
 run_one portfolio "$BASE/source-association-review/test-reader.mjs"
 run_one portfolio "$BASE/userarchive-metadata-review/test-native.mjs"
-echo 'EXACT NATIVE PG17.12 EIGHT SYNTHETIC FIXTURES COMPLETE'
+run_one portfolio "$BASE/canonical-source-association-review/test-native.mjs"
+echo 'EXACT NATIVE PG17.12 NINE SYNTHETIC FIXTURES COMPLETE'
