@@ -16,3 +16,6 @@
 
 /* Session-only criterion review references; long digest wraps at mobile widths. */
 .revenue-review-reference{border-top:1px solid #ced7d9;margin-top:.5rem;padding-top:.5rem;min-width:0;overflow-wrap:anywhere}.revenue-review-reference button{margin:.3rem .3rem .3rem 0}.revenue-reference-picker select{max-width:100%;width:100%}
+
+/* Scoped conversation index uses native disclosure controls and wraps long titles. */
+.conversation-index-group{min-width:0;max-width:100%;border:1px solid #d5dce3;border-radius:.5rem;padding:.65rem;margin:.45rem 0;overflow-wrap:anywhere}.conversation-index-group summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}.conversation-index-group button{white-space:normal;max-width:100%;margin:.2rem;overflow-wrap:anywhere}

@@ -1,0 +1,137 @@
+# Isolated draft review branch only. Synthetic fixtures, no Render deployment or live data.
+name: P34 isolated conversation index V2 review CI
+on:
+  push:
+    branches: [p34-approved-conversation-index-v2-20261227]
+    paths:
+      - '.github/workflows/p34-conversation-index-v2-isolated-review-ci.yml'
+permissions:
+  contents: read
+concurrency:
+  group: p34-conversation-index-v2-isolated-review-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  synthetic:
+    if: github.repository == 'manish91082-coder/portfolio-intelligence-os' && github.ref == 'refs/heads/p34-approved-conversation-index-v2-20261227' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: review/cloud-dashboard
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact isolated candidate checkout and source manifests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = 00c7231025cd33e566f4de9e3ee3454fa12f18100f36b1aa7f880169dff0df24
+          test "$(sha256sum render-fallback/SHA256SUMS | cut -d' ' -f1)" = a3cc352ecfdc057858ea6ecb4e5e4feb9a296967100950a6e99329b3c9748c12
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - name: Verify exact source and adapter manifests
+        run: |
+          sha256sum -c SHA256SUMS
+          (cd render-fallback && sha256sum -c SHA256SUMS)
+      - name: Install test-only dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt playwright==1.62.0
+      - name: Synthetic API, reader and adapter regression tests
+        run: |
+          python -m unittest discover -s tests -v
+          (cd render-fallback && python -m unittest test_render_only test_wire -v)
+      - name: Syntax and graph scope
+        run: |
+          node --check public/app.js
+          node --check public/owner-verification.js
+          node --check render-fallback/public-login/login.js
+          node tests/test_graph_scope.mjs
+          node tests/test_candidate_dom.mjs
+      - name: Verify native disposable project evidence scope
+        run: |
+          test -x "$(pg_config --bindir)/initdb"
+          cd project-evidence
+          bash run-disposable.sh
+      - name: Install Chromium headless shell
+        run: python -m playwright install --with-deps chromium --only-shell
+      - name: Synthetic owner UI on desktop and mobile
+        run: python tests/browser_review.py
+
+  native-pg17:
+    if: github.repository == 'manish91082-coder/portfolio-intelligence-os' && github.ref == 'refs/heads/p34-approved-conversation-index-v2-20261227' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: review/cloud-dashboard
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify exact isolated candidate checkout and source manifests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(sha256sum SHA256SUMS | cut -d' ' -f1)" = 00c7231025cd33e566f4de9e3ee3454fa12f18100f36b1aa7f880169dff0df24
+          test "$(sha256sum render-fallback/SHA256SUMS | cut -d' ' -f1)" = a3cc352ecfdc057858ea6ecb4e5e4feb9a296967100950a6e99329b3c9748c12
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - name: Verify reviewed fixture source
+        run: |
+          sha256sum -c SHA256SUMS
+          bash -n native-fixture-harness/run-native-fixtures.sh
+          node --check native-fixture-harness/native-pg-adapter.mjs
+          node --check attachment-pg-review/test-local.mjs
+          node --check intelligence-review-v2/test-synthetic.mjs
+          node --check attachment-reader-review/test-attachment-reader.mjs
+          node --check increment-reader-transport-v2/test-v1-metadata.mjs
+          node --check increment-reader-transport-v2/test-v2-transport.mjs
+          bash -n multi-capture-v3-review/run-native-v3.sh
+          node --check multi-capture-v3-review/native-v3-adapter.mjs
+          node --check multi-capture-v3-review/test-native.mjs
+          node --check multi-capture-v3-review/test-native-race.mjs
+          node --check registry-overlay-review/test-reader.mjs
+          node --check source-association-review/test-reader.mjs
+          node --check canonical-source-association-review/test-native.mjs
+          node --check userarchive-metadata-review/validator.mjs
+          node --check userarchive-metadata-review/test-native.mjs
+          node userarchive-metadata-review/test-native.mjs --validate-only
+      - name: Install exact generic test dependencies
+        working-directory: review/cloud-dashboard/native-fixture-harness
+        run: npm ci --ignore-scripts --omit=optional --no-audit --no-fund
+      - name: Pull exact reviewed official PostgreSQL image
+        env:
+          POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+        run: docker pull "$POSTGRES_IMAGE"
+      - name: Run ten exact PostgreSQL 17.12 native synthetic fixtures with no network
+        env:
+          POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_BIN=$(readlink -f "$(command -v node)")
+          test -x "$NODE_BIN"
+          test "$(node --version)" = v24.13.0
+          test "$(node -p 'require("./native-fixture-harness/node_modules/pg/package.json").version')" = 8.23.1
+          test -f native-fixture-harness/node_modules/pg/lib/index.js
+          # No external env, credentials, published ports, host socket, or container network.
+          docker run --rm --pull never --network none --user postgres --read-only \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nodev,nosuid,size=256m,mode=1777 \
+            --mount "type=bind,source=$PWD,target=/review,readonly" \
+            --mount "type=bind,source=$NODE_BIN,target=/usr/local/bin/node,readonly" \
+            --env HOME=/tmp --env P34_PG_BIN=/usr/lib/postgresql/17/bin \
+            --env P34_NATIVE_PG_MODULE=/review/native-fixture-harness/node_modules/pg/lib/index.js \
+            --env P34_ATTACHMENT_REVIEW_DIR=/review/attachment-pg-review \
+            --env P34_INTELLIGENCE_REVIEW_DIR=/review/intelligence-review-v2 \
+            --entrypoint /bin/bash "$POSTGRES_IMAGE" \
+            -ec 'test "$(node --version)" = v24.13.0; bash /review/native-fixture-harness/run-native-fixtures.sh; bash /review/multi-capture-v3-review/run-native-v3.sh'
