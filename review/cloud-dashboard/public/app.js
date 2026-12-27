@@ -438,6 +438,69 @@ function evidenceBadge(r,m,card){
  historicalFields(card,m,[['approved_mapping_pairs','दर्ज मंज़ूर मैपिंग जोड़े','Approved mapping pairs'],['hash_verified_project_nodes','हैश-जाँचे प्रोजेक्ट संदेश','Hash-verified project messages'],['stored_digest_project_nodes','दर्ज प्रमाण उम्मीदवार','Stored-digest candidates']]);
  card.append(node('p',m.approved_mapping_pairs===0?t('इस जाँच में मंज़ूर मैपिंग नहीं मिली; डेटा गायब या असंबद्ध होने का दावा नहीं।','No approved mapping in this check; not a claim of missing or unassigned data.'):m.hash_verified_project_nodes===0?t('मैपिंग दर्ज है; इस जाँच में हैश-जाँचा संदेश नहीं।','Mapping recorded; no hash-verified message in this check.'):t('मंज़ूर स्रोत और हैश मौजूद; तथ्य, वर्तमान निर्णय या निपटान का प्रमाण नहीं।','Approved source hashes present; not proof of facts, current decisions or settlement.')))
 }
+// Comparison is an explicit metadata-only intersection of two already-selected approved pages.
+// No automatic requests, semantic inference, raw body rendering or retained result.
+const overlapKeys=['project_id','conversation_id','node_id','author_role','body_sha256','decision_status','decision_sha256','occurrence_sha256','source_pack_sha256','source_shard_sha256','ref_occurrences','title','hash_verified','scope'];
+const overlapNum=x=>Number.isSafeInteger(x)&&x>=0&&x<=1000000;
+function overlapPage(d,p,offset,cov){
+ const m=cov?.rows[p],max=m?.stored_digest_project_nodes;
+ if(!m||!sourceProject(p)||!sourceHash(cov.mappingManifest)||!sourceOffset(offset)||offset%20||!overlapNum(max)||max===0||max>500||offset>=max)return null;
+ const expected=Math.min(20,max-offset);
+ if(!sameKeys(d,['project_id','authority','execution_authorized','mapping_manifest_sha256','status','evidence','approved_conversation_mappings','stored_digest_match_candidates','matching_source_ref_occurrences','page_verified_nodes','page_unverified_omitted','offset','limit','has_more'])||d.project_id!==p||d.execution_authorized!==false||d.mapping_manifest_sha256!==cov.mappingManifest||d.offset!==offset||d.limit!==20||d.has_more!==(offset+expected<max)||!Array.isArray(d.evidence)||d.evidence.length>20||!overlapNum(d.page_verified_nodes)||!overlapNum(d.page_unverified_omitted)||d.page_verified_nodes!==d.evidence.length||d.page_verified_nodes+d.page_unverified_omitted!==expected||d.page_verified_nodes>m.hash_verified_project_nodes||d.page_unverified_omitted>max-m.hash_verified_project_nodes||d.approved_conversation_mappings!==m.approved_mapping_pairs||d.stored_digest_match_candidates!==max||d.matching_source_ref_occurrences!==m.reference_occurrences||d.status!==(d.evidence.length?'APPROVED_HISTORICAL_MATCHES':'NO_APPROVED_MATCH'))return null;
+ const byConversation=new Map(),byNode=new Map();
+ for(const r of d.evidence){
+  if(!sameKeys(r,overlapKeys)||r.project_id!==p||r.scope!=='approved_project'||r.hash_verified!==true||r.author_role!=='user'||!['APPROVED_PRIMARY','APPROVED_SECONDARY'].includes(r.decision_status)||!sourceId(r.conversation_id)||!sourceId(r.node_id)||typeof r.title!=='string'||r.title.length>240||!['body_sha256','decision_sha256','occurrence_sha256','source_pack_sha256','source_shard_sha256'].every(k=>sourceHash(r[k]))||!overlapNum(r.ref_occurrences)||r.ref_occurrences<1)return null;
+  const key=JSON.stringify([r.conversation_id,r.node_id]),prior=byConversation.get(r.conversation_id);
+  if(byNode.has(key)||prior&&prior.title!==r.title)return null;
+  const bucket=prior||{title:r.title,rows:[]};bucket.rows.push(r);byConversation.set(r.conversation_id,bucket);byNode.set(key,r)
+ }
+ if(byConversation.size>m.hash_verified_conversations||d.evidence.reduce((n,r)=>n+r.ref_occurrences,0)>m.reference_occurrences)return null;
+ return {byConversation,byNode,verified:d.page_verified_nodes,omitted:d.page_unverified_omitted,more:d.has_more,offset,total:max}
+}
+function intersectOverlap(a,b){
+ if(!a||!b)return null;const shared=[];
+ for(const [id,l] of a.byConversation){const r=b.byConversation.get(id);if(!r)continue;if(l.title!==r.title)return null;
+  const exact=[];for(const x of l.rows){const y=b.byNode.get(JSON.stringify([x.conversation_id,x.node_id]));if(!y)continue;
+   if(x.body_sha256!==y.body_sha256||x.author_role!==y.author_role)return null;
+   exact.push({hash:x.body_sha256,a:x.decision_status,b:y.decision_status})
+  }
+  shared.push({title:l.title,first:l.rows.length,second:r.rows.length,exact})
+ }
+ return {shared,exactCount:shared.reduce((n,x)=>n+x.exact.length,0),aOnly:a.byConversation.size-shared.length,bOnly:b.byConversation.size-shared.length}
+}
+function overlapComparison(root,choice,valid,cov){
+ const box=node('article');box.className='decision-overlap';box.append(node('h4',t('दो प्रोजेक्ट में साझा मंज़ूर स्रोत','Shared approved sources across two projects')),node('p',t('दो चुने स्रोत पेजों की पहचान की तुलना करें। समान बातचीत या संदेश एक ही स्रोत को पहचानता है; विषय, तथ्य, कमाई या प्रोजेक्ट असाइनमेंट का प्रमाण नहीं।','Compare identity in two selected source pages. A common conversation or message identifies a shared source, not a topic, fact, revenue or project assignment.')));root.append(box);
+ const p=choice.a,q=choice.b,allowed=()=>valid()&&coverageCache===cov&&cov?.ids===topicRosterKey()&&p!==q&&[p,q].every(x=>revenueHas(x)&&cov.rows[x]?.approved_mapping_pairs>0&&cov.rows[x]?.hash_verified_project_nodes>0&&cov.rows[x]?.stored_digest_project_nodes>0);
+ if(!allowed()){box.append(node('p',t('दोनों प्रोजेक्ट की मंज़ूर हैश-जाँची कवरेज चाहिए; तुलना नहीं हुई।','Both projects need approved hash-verified coverage; no overlap check performed.')));return}
+ const controls=node('div');controls.className='decision-compare-controls';
+ const options=x=>Array.from({length:Math.ceil(cov.rows[x].stored_digest_project_nodes/20)},(_,i)=>[String(i*20),String(i+1)]);
+ const af=node('div'),bf=node('div'),a=selectLabel(af,'overlap-a-page','पहला स्रोत पेज','First source page',options(p)),b=selectLabel(bf,'overlap-b-page','दूसरा स्रोत पेज','Second source page',options(q));a.value=b.value='0';controls.append(af,bf);
+ const notice=node('p');notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');const result=node('div');result.className='overlap-result';let read=0;
+ const unknown=()=>t('साझा स्रोत जाँच असत्यापित या अनुपलब्ध; परिणाम अज्ञात।','Shared source check unavailable or unverified; overlap unknown.');
+ function offsets(){const aa=Number(a.value),bb=Number(b.value);return options(p).some(([v])=>v===a.value)&&options(q).some(([v])=>v===b.value)?[aa,bb]:null}
+ function invalidate(){if(!allowed())return;read++;result.replaceChildren();notice.textContent=t('चुने पेज अभी नहीं जाँचे।','Selected pages not yet compared.');go.disabled=false}
+ const go=action(t('साझा स्रोत पेज जाँचें','Check shared source pages'),async()=>{
+  if(!allowed()||go.disabled)return;const off=offsets();if(!off)return;const seq=++read,still=()=>allowed()&&seq===read&&Number(a.value)===off[0]&&Number(b.value)===off[1];result.replaceChildren();notice.textContent=t('स्रोत पहचान जाँच जारी…','Checking source identities…');go.disabled=true;
+  try{
+   const ds=await Promise.all([p,q].map((x,i)=>api({action:'read',operation:'project_evidence_browse',args:{project_id:x,offset:off[i]}})));
+   if(!still())return;const left=overlapPage(ds[0],p,off[0],cov),right=overlapPage(ds[1],q,off[1],cov),joined=intersectOverlap(left,right);
+   if(!joined){notice.textContent=unknown();return}
+   notice.textContent=t('केवल चुने पेज की स्रोत पहचान जाँची गई।','Source identity checked for selected pages only.');
+   const summary=node('div');summary.className='overlap-summary';
+   function scopeText(x,m){return x+' · '+t('पेज','page')+' '+(m.offset/20+1)+' · '+m.verified+' '+t('हैश-जाँचे','hash-verified')+' · '+m.omitted+' '+t('सत्यापित नहीं/छोड़े','unverified/omitted')+' · '+t('कुल स्रोत उम्मीदवार','total source candidates')+' '+m.total+' · '+(m.more?t('और पेज हैं','more pages exist'):t('आगे पेज नहीं','no further page'))}
+   summary.append(node('p',scopeText(p,left)),node('p',scopeText(q,right)),node('p',t('साझा अलग बातचीत: ','Shared distinct conversations: ')+joined.shared.length),node('p',t('समान हैश-जाँचे संदेश: ','Exact shared hash-verified messages: ')+joined.exactCount),
+   node('p',t('केवल पहले दिखे पेज की बातचीत: ','Conversations only on first selected page: ')+joined.aOnly+' · '+t('केवल दूसरे दिखे पेज की बातचीत: ','Conversations only on second selected page: ')+joined.bOnly),
+   node('p',t('इस पेज में मेल न मिलना पूरे प्रोजेक्ट में संबंध न होने का प्रमाण नहीं। कोई संबंध या आय स्वतः नहीं जोड़ी गई।','No match on these pages does not prove the projects are unrelated. No automatic relationship or revenue inference.')));
+   result.append(summary);
+   for(const x of joined.shared){
+    const card=node('article');card.className='shared-source-conversation';card.append(node('h4',x.title||t('साझा बातचीत','Shared conversation')),node('p',t('पहले/दूसरे पेज के संदेश: ','Messages on first/second pages: ')+x.first+' / '+x.second+' · '+t('समान संदेश: ','Exact messages: ')+x.exact.length));
+    for(const y of x.exact)card.append(node('p',t('समान स्रोत हैश: ','Exact source hash: ')+y.hash+' · '+p+' '+y.a+' · '+q+' '+y.b));
+    result.append(card)
+   }
+  }catch{if(still())notice.textContent=unknown()}finally{if(still())go.disabled=false}
+ });
+ a.onchange=invalidate;b.onchange=invalidate;box.append(controls,go,notice,result);invalidate()
+}
 // Two-project evidence comparison: private, local, never a priority/novelty/revenue decision.
 function comparisonPanel(root,home,g){
  const roster=topicRosterKey(),current=()=>active&&generation===g&&topicRosterKey()===roster&&['decisions','revenue_intelligence'].includes(home);
@@ -474,6 +537,7 @@ function comparisonPanel(root,home,g){
    card.append(action(side+' · '+t('मंज़ूर स्रोत खोलें','Open approved sources'),()=>go('project_evidence_browse',{offset:0})),action(side+' · '+t('प्रोजेक्ट संदर्भ खोलें','Open project context'),()=>go('context')),action(side+' · '+t('स्रोत संबंध खोलें','Open source graph'),()=>go('graph',{offset:0})));
    pair.append(card);
   }
+  overlapComparison(results,{...choice},()=>current()&&turn===revision&&choice.a===a.value&&choice.b===b.value,cov);
   remember();
  }
  function change(slot,control,other){if(!current())return;const value=control.value;if(value&&!revenueHas(value)){choice[slot]='';control.value='';remember();draw(t('अधिकृत सूची से प्रोजेक्ट चुनें।','Choose a project from the authorized roster.'));return}if(value&&value===choice[other]){choice[slot]='';control.value='';remember();draw(t('एक ही प्रोजेक्ट दो बार नहीं चुन सकते।','The same project cannot be selected twice.'));return}choice[slot]=value;remember();draw()}

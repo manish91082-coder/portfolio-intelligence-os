@@ -1,7 +1,7 @@
 /** Deterministic DOM-contract harness, not browser/layout proof. Evaluates exact existing app.js in VM. */
 import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
 const exact=new URL('../public/app.js',import.meta.url),src=readFileSync(exact,'utf8');
-assert.equal(createHash('sha256').update(src).digest('hex'),'af07a444f0c4025df455b442af7f5e439c6fc987921a35c1bba0a4b78f3d8086');
+assert.equal(createHash('sha256').update(src).digest('hex'),'14c4fcd428945eff5a467581f6fadcfbdf4d61a36c01096a6e49768ef3377f8b');
 class Element {
  constructor(tag,id=''){this.tag=tag;this.id=id;this.children=[];this.dataset={};this.attrs={};this.value='';this.hidden=false;this._text='';this.className=''}
  append(...xs){this.children.push(...xs.map(x=>typeof x==='string'?Object.assign(new Element('#text'),{_text:x}):x))}
@@ -21,6 +21,27 @@ const window={addEventListener:()=>{}},calls=[];let owner=false,mode='bound',pen
 const base={project_id:'P32',kind:'DECISION',authority:'Historical candidate only',execution_authorized:false,approval_authorized:false,current_status:'UNKNOWN',disposition:'PENDING'};
 const item={...base,candidate_id:'fixture-candidate',title:'Fictional historical candidate',observed_at:'2026-01-01T00:00:00+00:00',scope:'historical_candidate',review_state:'CANDIDATE',evidence_id:'fixture-evidence',conversation_id:'c',node_id:'n',body_sha256:'a'.repeat(64),excerpt_sha256:'b'.repeat(64)};
 const reply=(payload,status=200)=>({status,ok:status===200,json:async()=>payload});
+function overlapFixture(project,offset=0){
+ const left=project==='P32',partial=mode==='overlap-partial',hash=x=>x.repeat(64);
+ const row=(c,n,h,type='APPROVED_PRIMARY')=>({project_id:project,conversation_id:c,node_id:n,author_role:'user',body_sha256:hash(h),decision_status:type,decision_sha256:hash('d'),occurrence_sha256:hash('e'),source_pack_sha256:hash('f'),source_shard_sha256:hash('1'),ref_occurrences:1,title:c,hash_verified:true,scope:'approved_project'});
+ let rows=left?[row('shared-conversation','same','a'),row('shared-conversation','left-only','b'),row('left-conversation','other','c')]:[row('shared-conversation','same','a','APPROVED_SECONDARY'),row('shared-conversation','right-only','d'),row('right-conversation','other','c')];
+ if(left&&partial)rows.push(...Array.from({length:18},(_,i)=>row('left-conversation','extra'+i,'e')));
+ const total=rows.length;rows=rows.slice(offset,offset+20);let omitted=0;if(left&&partial&&offset===0){rows.pop();omitted=1}
+ if(!left&&mode==='overlap-none')rows=rows.map(r=>({...r,conversation_id:'right-'+r.conversation_id,title:'right-'+r.title}));
+ if(!left&&mode==='overlap-conflict')rows[0].body_sha256=hash('b');
+ if(!left&&mode==='overlap-foreign')rows[0].project_id='P26';
+ if(!left&&mode==='overlap-body')rows[0].body_text='PRIVATE SENTINEL';
+ if(!left&&mode==='overlap-duplicate')rows[1]={...rows[0]};
+ const d={project_id:project,authority:'Synthetic historical mapping only',execution_authorized:false,mapping_manifest_sha256:hash(!left&&mode==='overlap-manifest'?'e':'a'),status:'APPROVED_HISTORICAL_MATCHES',evidence:rows,approved_conversation_mappings:2,stored_digest_match_candidates:total,matching_source_ref_occurrences:total,page_verified_nodes:rows.length,page_unverified_omitted:omitted,offset,limit:20,has_more:offset+Math.min(20,total-offset)<total};
+ if(!left&&mode==='overlap-count')d.page_verified_nodes++;
+ return d
+}
+function overlapCoverage(){
+ const partial=mode==='overlap-partial',a={project_id:'P32',approved_mapping_pairs:2,stored_digest_project_nodes:partial?21:3,reference_occurrences:partial?21:3,source_conversations:2,hash_verified_project_nodes:partial?20:3,hash_verified_conversations:2},b={...a,project_id:'P31',stored_digest_project_nodes:3,reference_occurrences:3,hash_verified_project_nodes:3};
+ if(mode==='overlap-no-coverage'){for(const k of Object.keys(b))if(k!=='project_id')b[k]=0}
+ const z={archive_conversations:5,canonical_projects:2,approved_mapping_pairs:a.approved_mapping_pairs+b.approved_mapping_pairs,projects_with_hash_verified_sources:b.hash_verified_project_nodes?2:1,stored_digest_project_nodes:a.stored_digest_project_nodes+b.stored_digest_project_nodes,reference_occurrences:a.reference_occurrences+b.reference_occurrences,source_conversations:b.source_conversations?3:2,hash_verified_project_nodes:a.hash_verified_project_nodes+b.hash_verified_project_nodes,hash_verified_conversations:b.hash_verified_conversations?3:2};
+ return {scope:'approved_source_coverage',execution_authorized:false,status:'SOURCE_COVERAGE_REVIEWED',mapping_manifest_sha256:'a'.repeat(64),candidate_limit:500,items:[a,b],totals:z}
+}
 function bodyWindow(body,a){const chars=Array.from(body),start=a.body_offset??0,end=Math.min(start+16000,chars.length);return {body_text:chars.slice(start,end).join(''),body_offset:start,body_end:end,body_total:chars.length,body_page_limit:16000,body_unit:'UNICODE_CODEPOINT',truncated:chars.length>16000,body_next_offset:end<chars.length?end:null,body_previous_offset:start?Math.max(0,start-16000):null}}
 async function fetch(url,options){assert.equal(url,'/api/portfolio');const b=JSON.parse(options.body);calls.push(b);if(b.action==='session')return owner?reply({status:'AUTHENTICATED'}):reply({},401);if(!owner)return reply({},401);if(b.action==='logout'){owner=false;return reply({status:'SIGNED_OUT'})}
  const a=b.args||{};switch(b.operation){
@@ -49,7 +70,7 @@ async function fetch(url,options){assert.equal(url,'/api/portfolio');const b=JSO
  return reply({conversation_id:mode==='global-foreign'?'foreign':a.conversation_id,node_id:a.node_id,body_sha256:(mode==='global-hash'?'d':'a').repeat(64),hash_verified:true,author_role:'user',title:'Archive fixture evidence',...bodyWindow(mode.startsWith('long-body')?'Fixture hash checked body'+'अ😀'.repeat(16000):'Fixture hash checked body',a),...(mode==='long-body-bad'?{body_end:7}:{})});
  }
  case 'context':case 'decisions':case 'tasks':return reply({items:[{project_id:'P32',name:'Fictional project',status:'Historical',next_action:'Recorded only'}],authority:'Historical registry only',execution_authorized:false});
- case 'projects':if(['return-fixture','ref-link','ref-link-nohash','ref-link-twohash','ref-link-dropmap'].includes(mode))return reply({items:[{project_id:'P32',name:'Synthetic biofuel facility',status:'Historical',cluster:'Energy'},{project_id:'P31',name:'Synthetic research revenue',status:'Historical',cluster:'Research'}]});if(mode==='home-many')return reply({items:Array.from({length:35},(_,i)=>({project_id:'P'+String(i).padStart(2,'0'),name:'Synthetic research '+i,status:'Historical',cluster:'Research'}))});if(mode==='home-projects-denied')return reply({},503);return reply({items:[{project_id:'P32',name:'Fictional project',status:'Historical',cluster:'Fixture',next_action:'Recorded next action'},...(['home','home-unlinked','home-defer','return-fixture'].includes(mode)?[{project_id:'P31',name:'Synthetic science research and revenue opportunity',status:'Historical pending',cluster:'Research',next_action:'Historical source review'}]:[])],authority:'Historical registry only'});
+ case 'projects':if(mode.startsWith('overlap-'))return reply({items:[{project_id:'P32',name:'Synthetic first',status:'Historical',cluster:'Knowledge'},{project_id:'P31',name:'Synthetic second',status:'Historical',cluster:'Research'}]});if(['return-fixture','ref-link','ref-link-nohash','ref-link-twohash','ref-link-dropmap'].includes(mode))return reply({items:[{project_id:'P32',name:'Synthetic biofuel facility',status:'Historical',cluster:'Energy'},{project_id:'P31',name:'Synthetic research revenue',status:'Historical',cluster:'Research'}]});if(mode==='home-many')return reply({items:Array.from({length:35},(_,i)=>({project_id:'P'+String(i).padStart(2,'0'),name:'Synthetic research '+i,status:'Historical',cluster:'Research'}))});if(mode==='home-projects-denied')return reply({},503);return reply({items:[{project_id:'P32',name:'Fictional project',status:'Historical',cluster:'Fixture',next_action:'Recorded next action'},...(['home','home-unlinked','home-defer','return-fixture'].includes(mode)?[{project_id:'P31',name:'Synthetic science research and revenue opportunity',status:'Historical pending',cluster:'Research',next_action:'Historical source review'}]:[])],authority:'Historical registry only'});
  case 'candidate_review_list':{
   const root={...base,kind:a.kind};
   if(mode==='unbound')return reply({...root,status:'CANDIDATE_REVIEW_NOT_BOUND',items:[]});
@@ -74,6 +95,7 @@ async function fetch(url,options){assert.equal(url,'/api/portfolio');const b=JSO
  }
 
  case 'source_coverage':{
+ if(mode.startsWith('overlap-'))return reply(overlapCoverage());
  const base={scope:'approved_source_coverage',execution_authorized:false};
  if(mode==='coverage-denied')return reply({},503);if(mode==='coverage-401')return reply({},401);if(mode==='unbound')return reply({...base,status:'SOURCE_COVERAGE_NOT_BOUND',items:[],totals:null});
  if(['home','home-unlinked','home-defer','return-fixture','ref-link','ref-link-nohash','ref-link-twohash','ref-link-dropmap'].includes(mode)){
@@ -116,6 +138,12 @@ async function fetch(url,options){assert.equal(url,'/api/portfolio');const b=JSO
  case 'increment_summary':return reply({scope:'increment_001_metadata',execution_authorized:false,status:'INCREMENT_METADATA_SUMMARY',counts:{captures:1,stable_messages:2,visible_versions:2,truncated_versions:1},v2_reader_status:'NOT_BOUND'});
  case 'increment_page':return reply({scope:'increment_001_metadata',conversation_id:a.conversation_id,execution_authorized:false,status:'INCREMENT_METADATA_PAGE',items:[{message_id:'m',observed_version_sha256:'b'.repeat(64),author_role:'user',source_created_at_ms:100,representation:'CONNECTOR_VISIBLE_TEXT',connector_truncated:true,body_utf8_bytes:4}],has_more:false,v2_reader_status:'NOT_BOUND'});
  case 'project_evidence_search':case 'project_evidence_browse':{
+ if(mode.startsWith('overlap-')&&b.operation==='project_evidence_browse'){
+ if(mode==='overlap-error'&&a.project_id==='P31')return reply({},503);const d=overlapFixture(a.project_id,a.offset);
+ if(mode==='overlap-defer'&&a.project_id==='P31')return new Promise(resolve=>{pending=()=>resolve(reply(d))});
+ return reply(d)
+ }
+
  const row={scope:'approved_project',project_id:mode==='revenue-foreign'?'P26':a.project_id,conversation_id:'c',node_id:'n',title:'Revenue fixture evidence',body_sha256:'a'.repeat(64),author_role:'user',decision_status:'APPROVED_PRIMARY',hash_verified:true};
  const data={project_id:a.project_id,execution_authorized:false,mapping_manifest_sha256:'c'.repeat(64),status:'APPROVED_HISTORICAL_MATCHES',evidence:[row],offset:a.offset,limit:20,page_verified_nodes:1,has_more:a.offset===0,approved_conversation_mappings:1};
  if(mode==='revenue-defer')return new Promise(resolve=>{pending=()=>resolve(reply(data))});
@@ -270,5 +298,14 @@ mode='ref-link-twohash';await click('Check approved coverage now');await linkCri
 mode='ref-link';await click('Check approved coverage now');await linkCriterion('delivery');selected('revenue-project','P31');mode='ref-link-dropmap';await click('Check approved coverage now');assert.equal(refSize('P32'),0);mode='ref-link';await click('Check approved coverage now');selected('revenue-project','P32');assert(!text().includes('Session review reference ·'));ok('same manifest positive approved mapping pair decrease clears affected project');
 await linkCriterion('capital');selected('revenue-check-filter','BLOCKED');selected('revenue-project','P31');mode='coverage-denied';await click('Check approved coverage now');assert.equal(refSize('P32'),0);mode='ref-link';await click('Check approved coverage now');selected('revenue-project','P32');selected('revenue-check-filter','ALL');assert(!text().includes('Session review reference ·'));ok('HTTP 503 overview failure eagerly clears unselected/filtered refs before recovery');
 await linkCriterion('settlement');mode='coverage-denied';await run('source_coverage',{});assert.equal(refSize('P32'),0);mode='ref-link';await run('source_coverage',{});await run('revenue_intelligence',{});assert(!text().includes('Session review reference ·'));ok('direct coverage HTTP 503 and recovery cannot resurrect prior refs');
+
+// Shared approved sources: no inference, exact pair metadata only, explicit paging.
+owner=true;mode='overlap-shared';vm.runInContext("active=true;lang='en'",ctx);await run('decisions',{});let n=calls.length;selected('compare-a','P32');selected('compare-b','P31');assert.equal(calls.length,n);assert(text().includes('Shared approved sources across two projects'));await click('Check shared source pages');assert.deepEqual(calls.slice(n).map(x=>[x.operation,x.args]),[['project_evidence_browse',{project_id:'P32',offset:0}],['project_evidence_browse',{project_id:'P31',offset:0}]]);assert(text().includes('Shared distinct conversations: 1')&&text().includes('Exact shared hash-verified messages: 1')&&text().includes('Conversations only on first selected page: 1')&&text().includes('Conversations only on second selected page: 1'));assert(text().includes('APPROVED_PRIMARY')&&text().includes('APPROVED_SECONDARY'));ok('explicit shared conversation and node identity separate, duplicate hash at other IDs not matched');
+mode='overlap-none';await click('Check shared source pages');assert(text().includes('Shared distinct conversations: 0')&&text().includes('Exact shared hash-verified messages: 0')&&text().includes('does not prove the projects are unrelated'));ok('zero page overlap is not no relationship');
+for(const bad of ['conflict','foreign','body','duplicate','manifest','count','error']){mode='overlap-'+bad;await click('Check shared source pages');assert(text().includes('overlap unknown')&&!text().includes('Exact shared hash-verified messages:')&&!text().includes('PRIVATE SENTINEL'))}ok('one side error/metadata disagreement/wrong scope/raw field or malformed counter discards both sides');
+mode='overlap-partial';await run('decisions',{});assert.equal(control('compare-a').value,'P32');assert.equal(control('compare-b').value,'P31');await click('Check shared source pages');assert(text().includes('1 unverified/omitted')&&text().includes('more pages exist')&&text().includes('Exact shared hash-verified messages: 1'));selected('overlap-a-page','20');assert(!text().includes('Exact shared hash-verified messages:')&&text().includes('Selected pages not yet compared.'));n=calls.length;await click('Check shared source pages');assert.deepEqual(calls.slice(n).map(x=>x.args),[{project_id:'P32',offset:20},{project_id:'P31',offset:0}]);assert(text().includes('Exact shared hash-verified messages: 0')&&text().includes('does not prove the projects are unrelated'));ok('partial/omitted pages reported and explicit page choice invalidates previous result');
+mode='overlap-no-coverage';await click('Check approved coverage now');assert(!buttons().some(x=>x.textContent==='Check shared source pages')&&text().includes('no overlap check performed'));mode='overlap-shared';await click('Check approved coverage now');assert(!text().includes('Exact shared hash-verified messages:'));ok('coverage loss removes completed overlap and recovery needs explicit read');
+mode='overlap-defer';const lateOverlap=click('Check shared source pages');await settle();assert(pending);await click('Clear comparison');pending();await lateOverlap;assert(!text().includes('Exact shared hash-verified messages:'));ok('clear selection with deferred second side discards result');
+mode='overlap-shared';selected('compare-a','P32');selected('compare-b','P31');await click('Check shared source pages');const detachedOverlap=buttons().find(x=>x.textContent==='Check shared source pages');await run('revenue_intelligence',{});n=calls.length;await detachedOverlap.onclick();assert.equal(calls.length,n);selected('compare-a','P32');selected('compare-b','P31');mode='overlap-defer';const lateLogout=click('Check shared source pages');await settle();assert(pending);await get('logout').onclick();pending();await lateLogout;assert.equal(text(),'');ok('navigation, detached action and logout deny stale paired responses');
 
 console.log('TOTAL '+tests+' deterministic exact-app DOM contract checks; no actual browser/layout/host evidence');
