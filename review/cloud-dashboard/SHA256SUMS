@@ -1,5 +1,5 @@
 7c4d0115c2858d17323599949c1c2f835d9d78d3271ec9a577929491e3731ccb  ./OWNER_VERIFICATION_REVIEW.md
-b48cf90496ddc8236cdc522fb59fc2342174da6ec7044c6e9dd38b90769249a4  ./READ_ME_FOR_REVIEW.md
+a3d34e9a324f514e925488f11d6e960b13565626af4d8d2e137ca4b1bdb9bc64  ./READ_ME_FOR_REVIEW.md
 7a18de63ecaf1b4befc6faff6f2b95f3b8ffe995ab05487efe96a4715fd3c843  ./api/portfolio.py
 8a40d880c1fe01533e11956fc5feadc62a11cb8a051110980120cf459d7c3e78  ./attachment-pg-review/schema.review.sql
 b26f2d6611c439af2fd3b793769fee514b8039b190ea3965e05b3dbfe1e4b29b  ./attachment-pg-review/test-local.mjs
@@ -21,10 +21,10 @@ f548e4527deaeee6533236fbbb3c3d6b18be0b29f8eda766fa028aa85c521c02  ./multi-captur
 a0ec23d7d5fe1434d017027969e614ba68c22a3c1731cacfc19b07270dedc96a  ./multi-capture-v3-review/test-native-race.mjs
 6b81cb05de2a9ecbaa4800181a13c5503f5b3a0bde460716ba4c94ddf3d3c8d7  ./multi-capture-v3-review/test-native.mjs
 572b4237e9c59c301433c282ca6a3ada3aa21a817bb0b297c74de1dbaafd6d12  ./native-fixture-harness/README.md
-526944488e04efd6ca8ccb44bd9cf2130085b6700097055bf4b63cc11e6daaf3  ./native-fixture-harness/native-pg-adapter.mjs
+6606a47084d3d96e99ab95fb6808a99d8675e220c4bc37da2a9a9bc511904415  ./native-fixture-harness/native-pg-adapter.mjs
 f4ceca6ac937190678b1bb09445ab29fc87dab9888fc60b43ac7319dad246ab3  ./native-fixture-harness/package-lock.json
 406021588be1b13bfb79e89d13b513e207b0ef103a4f06e619809fac6cfbae22  ./native-fixture-harness/package.json
-ff070a3582fdaf570f0e4970eef84c8373328dd1f0222e60c48a3990b27647b8  ./native-fixture-harness/run-native-fixtures.sh
+29aa83c3c5daabe434c37e962264a7dd3081e608e8926ef9d3974631d8478794  ./native-fixture-harness/run-native-fixtures.sh
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  ./p34/__init__.py
 65ec0a118bdab3699ca14f4a2650bb4bfd391f6bc0ca220ff9f1f5724d8e4687  ./p34/auth.py
 7dff4a6c34acef5b3944bd2f3706ed6f1f08910ba520fba5ac473e68c64518aa  ./p34/backend.py
@@ -75,4 +75,11 @@ e2f07d499b4a865a9c964afca49e2c228e70250572d1a9c339c66ba122492cf0  ./tests/test_p
 9c2aa416f86d1f11e55121b1c4624ee56ff311729c2f8168dc8872a2a56704e3  ./tests/test_source_coverage.py
 961cde3d02168805933c988e6569cfc670a1a6d0342874cea30928540b64a5c0  ./tests/test_tls_connector.py
 7286f257f06a4c66b8b90b6815d4c563037309070fad2ae5f82de3d9d4a103ae  ./tests/test_workstream_overlay.py
+1a53968947aef08e16411b66e4da57350f3c5c1b06124d65e405df39c0539852  ./userarchive-metadata-review/README.md
+1e51ebd26565ece071c914c8a6f663e792880b28c2e7db908970f44eae25524a  ./userarchive-metadata-review/rollback-review-only.sql
+639ddcb66335df66116f9526350bcdc607bce9671a11e745aa1f2d4b0c8ece33  ./userarchive-metadata-review/schema.review.sql
+801ac40450a134e62ac94f8f85194741df5393a5a777b1ae9459a7b6b98a2c14  ./userarchive-metadata-review/synthetic-fixture.json
+e6992651cc8634bfb5d91888951422c1c10d4b103c7722a78e20dc8b75e58e07  ./userarchive-metadata-review/test-native.mjs
+1147a12c97f9f4bb6e4b619946113b92be0736b5b7c87d7b2611f3f4d9ee2cb8  ./userarchive-metadata-review/validator.mjs
+d36dcb53767591955024be9b6c93f5a99f934ae31e9121de94bd7327ef465fa6  ./userarchive-metadata-review/verify-readonly.sql
 4cb5fa857f1c3297776f9b74830f4817058a0cb92f58f4a0029deab585dd8b94  ./vercel.json
