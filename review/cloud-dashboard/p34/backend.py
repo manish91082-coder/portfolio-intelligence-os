@@ -24,6 +24,10 @@ def check(op,args):
  elif op in REVIEW_OPS:review_validate(op,args,PROJECT)
  elif op in {'project_evidence_search','project_evidence_browse','project_evidence'}:
   keys=['project_id','q','offset'] if op=='project_evidence_search' else ['project_id','offset'] if op=='project_evidence_browse' else ['project_id','conversation_id','node_id']
+  if op=='project_evidence_browse' and 'order' in args:
+   if args['order']!='conversation_updated_desc' or type(args['order']) is not str:raise Closed()
+   keys+=['order']
+   if type(args.get('offset')) is not int or args['offset']%20:raise Closed()
   if op=='project_evidence':body_check(args,keys)
   if (op!='project_evidence' and not exact(args,keys)) or not isinstance(args['project_id'],str) or not PROJECT.fullmatch(args['project_id']):raise Closed()
   if op in {'project_evidence_search','project_evidence_browse'} and (type(args['offset']) is not int or not 0<=args['offset']<=100000):raise Closed()
@@ -66,7 +70,7 @@ class Portfolio:
   check(op,args)
   with self.connect() as conn:
    with conn.cursor() as cur:
-    cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY" if op in ('overlay_workstreams','source_associations') else "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY" if (op in REVIEW_OPS and self.expected_review_projection_sha is not None) or op in EXPLORER_OPS or op in ('source_coverage','conversation','evidence','project_evidence') else "SET TRANSACTION READ ONLY")
+    cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY" if op in ('overlay_workstreams','source_associations') else "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY" if (op in REVIEW_OPS and self.expected_review_projection_sha is not None) or op in EXPLORER_OPS or op in ('source_coverage','conversation','evidence','project_evidence') or (op=='project_evidence_browse' and 'order' in args) else "SET TRANSACTION READ ONLY")
     cur.execute("SET LOCAL statement_timeout='3000ms'")
     if op in ('overlay_workstreams','source_associations'):
      cur.execute("SET LOCAL idle_in_transaction_session_timeout='3000ms'")

@@ -127,4 +127,27 @@ def main():
    else:raise AssertionError('invalid body range/hash accepted')
  assert p.read('project_evidence',{'project_id':'P02','conversation_id':'erp','node_id':'n1','body_offset':16000,'expected_body_sha256':digest})['status']=='NO_APPROVED_MATCH'
  print('PASS native same-record Unicode body windows and approved project scope, exact hash and offset denial')
+ # Timeline order uses the already granted conversation timestamp (not message time). Explicit synthetic dates with null/ties and 21 candidates, one tamper.
+ with connect() as c:
+  for i in range(21):
+   cid=f'timeline-{i:02d}';body='Fictional timeline node '+str(i);digest=sha(body);decision=sha('P00'+cid);stamp=None if i==0 else '2026-01-02T04:05:06.123456+05:30' if i in (19,20) else '2026-01-01T00:00:00+00:00'
+   c.execute('INSERT INTO p34.conversations VALUES(%s,%s,%s)',(cid,'Synthetic '+cid,stamp))
+   c.execute('INSERT INTO p34.messages VALUES(%s,%s,%s,%s,%s)',(cid,'n','user',body if i!=18 else 'Tampered fixture',digest))
+   c.execute('INSERT INTO p34_project_evidence.approvals VALUES(%s,%s,%s,%s,%s)',('P00',cid,'APPROVED_PRIMARY',True,decision))
+   c.execute('INSERT INTO p34_project_evidence.source_refs VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',('P00',cid,'n','user',digest,sha(cid+'occ'),sha(cid+'pack'),sha(cid+'shard'),'APPROVED_MAPPING_EVIDENCE',decision))
+ ta={'project_id':'P00','offset':0,'order':'conversation_updated_desc'}
+ one=p.read('project_evidence_browse',ta);two=p.read('project_evidence_browse',{**ta,'offset':20})
+ assert one['has_more'] and one['page_verified_nodes']==19 and one['page_unverified_omitted']==1 and two['page_verified_nodes']==1 and not two['has_more']
+ assert [r['conversation_id'] for r in one['evidence'][:2]]==['timeline-19','timeline-20']
+ assert all(r['conversation_updated_at']=='2026-01-01T22:35:06.123456Z' for r in one['evidence'][:2])
+ assert two['evidence'][0]['conversation_updated_at'] is None and two['evidence'][0]['conversation_id']=='timeline-00'
+ assert len({r['conversation_id'] for r in one['evidence']+two['evidence']})==20 and all('body_text' not in r and r['project_id']=='P00' for r in one['evidence']+two['evidence'])
+ assert p.read('project_evidence_browse',ta)==one and p.read('project_evidence_browse',{**ta,'offset':20})==two
+ assert 'order' not in p.read('project_evidence_browse',{'project_id':'P00','offset':0}) and all('conversation_updated_at' not in r for r in p.read('project_evidence_browse',{'project_id':'P00','offset':0})['evidence'])
+ for op,args in [('project_evidence_browse',{**ta,'order':'raw'}),('project_evidence_browse',{**ta,'offset':1}),('project_evidence_browse',{**ta,'extra':True}),('project_evidence_search',{**ta,'q':'x'}),('project_evidence',{**ta,'conversation_id':'timeline-00','node_id':'n'})]:
+  try:p.read(op,args)
+  except Closed:pass
+  else:raise AssertionError('invalid timeline mode accepted')
+ assert Portfolio(reader,S,12,P).read('project_evidence_browse',ta)['status']=='PROJECT_EVIDENCE_NOT_BOUND'
+ print('PASS native timeline: current scope, explicit UTC/ties/null, omitted rows, stable paging, legacy shape, malformed order denied')
 if __name__=='__main__':main()
