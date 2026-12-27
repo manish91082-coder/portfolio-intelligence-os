@@ -53,16 +53,24 @@ def run(browser,width):
      a=b['args'];assert a['project_id']=='P34'
      d={'project_id':'P34','execution_authorized':False,'status':'REVIEWED_TYPED_EDGES','projection_as_of':'2026-01-01','offset':a['offset'],'limit':20,'has_more':False,'items':[{'project_id':'P34','to_project_id':'P34','scope':'reviewed_typed_edge','execution_authorized':False,'from_title':'Synthetic project','from_kind':'PROJECT','to_title':'Synthetic conversation','to_kind':'CONVERSATION','edge_kind':'BELONGS_TO','evidence_id':'fixture-evidence','conversation_id':'c','node_id':'project-node','body_sha256':'a'*64,'observed_at':'2026-01-01'}]}
     elif op=='attachment_summary':d={'scope':'conversation_attachment_metadata','execution_authorized':False,'status':'ATTACHMENT_METADATA_SUMMARY','counts':{'blobs':1,'locators':1,'library_rows':2,'library_unmatched':1,'exact_refs':1,'unresolved_refs':1,'conflict_refs':0}}
-    elif op=='attachment_page':d={'scope':'conversation_attachment_metadata','conversation_id':b['args']['conversation_id'],'execution_authorized':False,'status':'ATTACHMENT_METADATA_PAGE','items':[{'ref_sha':'a'*64,'link_state':'UNRESOLVED','prefix_kind':None,'bytes':None}],'has_more':False}
+    elif op=='attachment_page':
+     args=b['args'];assert set(args)=={'conversation_id','after_sha'}
+     state.setdefault('attachment_requests',[]).append(args)
+     root={'scope':'conversation_attachment_metadata','conversation_id':args['conversation_id'],'execution_authorized':False}
+     if state.get('attachment_mode')=='unbound':d={**root,'status':'ATTACHMENT_METADATA_NOT_BOUND','items':[]}
+     else:
+      more=bool(state.get('attachment_mode')=='paging' and args['after_sha'] is None)
+      d={**root,'status':'ATTACHMENT_METADATA_PAGE','items':[{'ref_sha':('b' if args['after_sha'] else 'a')*64,'link_state':'UNRESOLVED','prefix_kind':None,'bytes':None}],'has_more':more,'next_sha':'a'*64 if more else None}
+
     elif op=='increment_summary':d={'scope':'increment_001_metadata','execution_authorized':False,'status':'INCREMENT_METADATA_SUMMARY','counts':{'captures':1,'stable_messages':2,'visible_versions':2,'truncated_versions':1},'v2_reader_status':'NOT_BOUND'}
     elif op=='increment_page':d={'scope':'increment_001_metadata','conversation_id':b['args']['conversation_id'],'execution_authorized':False,'status':'INCREMENT_METADATA_PAGE','items':[{'message_id':'m','observed_version_sha256':'b'*64,'author_role':'user','source_created_at_ms':100,'representation':'CONNECTOR_VISIBLE_TEXT','connector_truncated':True,'body_utf8_bytes':4}],'has_more':False}
     elif op in ('candidate_review_list','candidate_review_detail'):
-     args=b['args'];assert args['project_id']=='P34' and args['kind'] in ('DECISION','TASK')
+     args=b['args'];assert args['project_id']=='P34' and args['kind'] in ('DECISION','TASK');state.setdefault('candidate_requests',[]).append((op,args))
      base={'project_id':args['project_id'],'kind':args['kind'],'authority':'Historical candidate only','execution_authorized':False,'approval_authorized':False,'current_status':'UNKNOWN','disposition':'PENDING'}
      item={**base,'candidate_id':'fixture-candidate','title':'Synthetic historical decision candidate','observed_at':'2026-01-01T00:00:00+00:00','scope':'historical_candidate','review_state':'CANDIDATE','evidence_id':'fixture-evidence','conversation_id':'c','node_id':'project-node','body_sha256':'a'*64,'excerpt_sha256':'b'*64}
      if args['kind']=='TASK':d={**base,'status':'CANDIDATE_REVIEW_NOT_BOUND','items':[]}
      elif state.get('empty_candidate'):d={**base,'status':'NO_HISTORICAL_CANDIDATE','items':[]}
-     elif op=='candidate_review_list':d={**base,'status':'HISTORICAL_CANDIDATES','items':[item],'offset':args['offset'],'limit':20,'has_more':False,'projection_as_of':'2026-01-01T00:00:00+00:00'}
+     elif op=='candidate_review_list':d={**base,'status':'HISTORICAL_CANDIDATES','items':[item],'offset':args['offset'],'limit':20,'has_more':bool(state.get('candidate_paging') and args['offset']==0),'projection_as_of':'2026-01-01T00:00:00+00:00'}
      else:
       assert args['candidate_id']=='fixture-candidate'
       d={**base,'status':'HISTORICAL_CANDIDATE_DETAIL','items':[item],'projection_as_of':'2026-01-01T00:00:00+00:00'}
@@ -70,15 +78,15 @@ def run(browser,width):
     elif op in ('project_evidence_search','project_evidence_browse'):
      state['project_requests'].append((op,b['args']));assert b['args']['project_id']=='P34'
      if op=='project_evidence_browse':
-      off=b['args']['offset'];base={'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','decision_status':'APPROVED_PRIMARY','hash_verified':True,'ref_occurrences':2}
+      off=b['args']['offset'];base={'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','body_sha256':'a'*64,'author_role':'user','decision_status':'APPROVED_PRIMARY','hash_verified':True,'ref_occurrences':2}
       second={**base,'conversation_id':'d','node_id':'secondary','title':'Second conversation','decision_status':'APPROVED_SECONDARY'}
       items=[base,second,dict(base),{**base,'project_id':'P32','title':'Foreign prohibited'},{**base,'node_id':'bad','hash_verified':False,'title':'Bad hash prohibited'}] if off==0 else [{**base,'conversation_id':'e','node_id':'page2','title':'Next page conversation'}]
       d={'status':'APPROVED_HISTORICAL_MATCHES','approved_conversation_mappings':3,'matching_source_ref_occurrences':4,'page_verified_nodes':2 if off==0 else 1,'offset':off,'limit':20,'has_more':off==0,'evidence':items,'authority':'Historical approved mapping only'}
      elif b['args'].get('q')=='wrong-project':d={'status':'NO_APPROVED_MATCH','approved_conversation_mappings':1,'matching_source_ref_occurrences':0,'page_verified_nodes':0,'evidence':[]}
-     else:d={'status':'APPROVED_HISTORICAL_MATCHES','approved_conversation_mappings':1,'matching_source_ref_occurrences':2,'page_verified_nodes':1,'evidence':[{'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','decision_status':'APPROVED_PRIMARY','hash_verified':True,'ref_occurrences':2}],'authority':'Historical approved mapping only'}
+     else:d={'status':'APPROVED_HISTORICAL_MATCHES','approved_conversation_mappings':1,'matching_source_ref_occurrences':2,'page_verified_nodes':1,'evidence':[{'scope':'approved_project','project_id':'P34','conversation_id':'c','node_id':'project-node','title':'Approved project source','body_sha256':'a'*64,'author_role':'user','decision_status':'APPROVED_PRIMARY','hash_verified':True,'ref_occurrences':2}],'authority':'Historical approved mapping only'}
     elif op=='project_evidence':
      state['project_requests'].append((op,b['args']));assert b['args'] in ({'project_id':'P34','conversation_id':'c','node_id':'project-node'},{'project_id':'P34','conversation_id':'e','node_id':'page2'})
-     d={'evidence':[{'scope':'approved_project',**b['args'],'title':'Next page conversation' if b['args']['node_id']=='page2' else 'Approved project source','body_text':'Verified page two evidence' if b['args']['node_id']=='page2' else 'Verified project-only evidence','hash_verified':True}],'authority':'Historical source only'}
+     d={'status':'APPROVED_HISTORICAL_EVIDENCE','project_id':b['args']['project_id'],'execution_authorized':False,'mapping_manifest_sha256':'b'*64,'evidence':[{'scope':'approved_project',**b['args'],'title':'Next page conversation' if b['args']['node_id']=='page2' else 'Approved project source','body_text':'Verified page two evidence' if b['args']['node_id']=='page2' else 'Verified project-only evidence','hash_verified':True,'body_sha256':('d' if state.get('source_mode')=='hash' else 'a')*64,'decision_status':'APPROVED_PRIMARY','author_role':'user'}],'authority':'Historical source only'}
     elif op=='conversations':d={'items':[{'conversation_id':'c','title':'Synthetic conversation'}],'limit':50}
     elif op=='evidence':d={'title':'Synthetic evidence','body_text':'<img src=x onerror=alert(1)>','hash_verified':True}
     elif op in ('search','research','science','patents','economics','hybrid'):
@@ -124,12 +132,20 @@ def run(browser,width):
  state['association_mode']='bound';page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('W-FIXTURE · अलग इंडेक्स कार्यक्षेत्र लक्ष्य',exact=True).wait_for();assert page.locator('#out button').count()==0
  state['association_mode']='foreign';page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('स्रोत संबंध उत्तर सत्यापित नहीं।',exact=True).wait_for();assert 'W-FOREIGN' not in page.locator('#out').inner_text();state['association_mode']=None
  page.locator('[data-op=decisions]').click();page.get_by_text('Recorded next action',exact=True).wait_for();assert page.locator('#panel-state').inner_text()=='ऐतिहासिक रिकॉर्ड'
- page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('Synthetic historical decision candidate',exact=True).wait_for()
+ state['candidate_paging']=True;page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('Synthetic historical decision candidate',exact=True).wait_for();page.get_by_role('button',name='अगला',exact=True).click();page.get_by_text('Synthetic historical decision candidate',exact=True).wait_for();assert state['candidate_requests'][-1][1]['offset']==20
  assert 'वर्तमान स्थिति अज्ञात' in page.locator('#out').inner_text()
  page.get_by_role('button',name='उम्मीदवार विवरण').click();page.get_by_text('उम्मीदवार आईडी:',exact=True).wait_for()
  assert '2026-01-01' in page.locator('#out').inner_text() and 'a'*64 in page.locator('#out').inner_text()
  assert page.locator('#out button').count()==2
  page.get_by_role('button',name='मंज़ूर मूल स्रोत देखें').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for()
+ state['attachment_mode']='paging';page.get_by_role('button',name='बातचीत अटैचमेंट मेटाडेटा',exact=True).click();page.get_by_role('button',name='अगला',exact=True).click();page.get_by_text('फाइल की पुष्टि नहीं। कोई डाउनलोड नहीं।',exact=True).wait_for();assert state['attachment_requests'][-1]=={'conversation_id':'c','after_sha':'a'*64};assert 'b'*64 in page.locator('#out').inner_text()
+ page.locator('#language').click();page.get_by_role('button',name='Back to same approved source',exact=True).wait_for();assert state['attachment_requests'][-1]['after_sha']=='a'*64
+ page.locator('#language').click();page.get_by_role('button',name='उसी मंज़ूर मूल स्रोत पर लौटें',exact=True).click();page.get_by_text('Verified project-only evidence',exact=True).wait_for()
+ page.get_by_role('button',name='उसी समीक्षा उम्मीदवार पर लौटें',exact=True).click();page.get_by_text('उम्मीदवार आईडी:',exact=True).wait_for();assert state['candidate_requests'][-1][1]['candidate_id']=='fixture-candidate'
+ page.get_by_role('button',name='समीक्षा कतार पर लौटें',exact=True).click();page.get_by_text('Synthetic historical decision candidate',exact=True).wait_for();assert state['candidate_requests'][-1][1]['offset']==20
+ state['candidate_paging']=False;state['attachment_mode']=None;assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+ page.get_by_role('button',name='उम्मीदवार विवरण',exact=True).click();state['source_mode']='hash';page.get_by_role('button',name='मंज़ूर मूल स्रोत देखें').click();page.get_by_text('मूल स्रोत का उत्तर सत्यापित नहीं।',exact=True).wait_for();assert page.locator('#out').get_by_text('Verified project-only evidence').count()==0
+ state['source_mode']=None;page.get_by_role('button',name='उसी समीक्षा उम्मीदवार पर लौटें',exact=True).click();page.get_by_text('उम्मीदवार आईडी:',exact=True).wait_for()
  page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_role('button',name='उम्मीदवार विवरण').wait_for()
  state['defer_candidate']=True;page.get_by_role('button',name='उम्मीदवार विवरण').click()
  for _ in range(100):
@@ -155,7 +171,7 @@ def run(browser,width):
  page.get_by_role('button',name='उसी ग्राफ पेज पर लौटें').click();page.get_by_role('button',name='अगला',exact=True).click();page.get_by_text('Next page conversation · 1 स्रोत',exact=True).wait_for()
  assert state['project_requests'][-1]==('project_evidence_browse',{'project_id':'P34','offset':20})
  page.locator('.graph-branch button').click();page.locator('.graph-inspector').get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('Verified page two evidence',exact=True).wait_for()
- assert state['project_requests'][-1][1]['node_id']=='page2';page.get_by_role('button',name='उसी ग्राफ पेज पर लौटें').click();page.get_by_text('Next page conversation · 1 स्रोत',exact=True).wait_for()
+ assert state['project_requests'][-1][1]['node_id']=='page2';state['attachment_mode']='unbound';page.get_by_role('button',name='बातचीत अटैचमेंट मेटाडेटा',exact=True).click();page.get_by_text('यह ऐतिहासिक स्रोत अभी अलग से अधिकृत और कनेक्ट नहीं है।',exact=True).wait_for();page.get_by_role('button',name='उसी मंज़ूर मूल स्रोत पर लौटें',exact=True).click();page.get_by_text('Verified page two evidence',exact=True).wait_for();state['attachment_mode']=None;page.get_by_role('button',name='उसी ग्राफ पेज पर लौटें').click();page.get_by_text('Next page conversation · 1 स्रोत',exact=True).wait_for()
  assert state['project_requests'][-1][1]['offset']==20
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
  page.locator('#language').click();page.get_by_text('Next page conversation · 1 sources',exact=True).wait_for();page.locator('#language').click();page.get_by_text('Next page conversation · 1 स्रोत',exact=True).wait_for()
@@ -175,7 +191,7 @@ def run(browser,width):
  page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('Verified project-only evidence',exact=True).wait_for();assert state['project_requests'][-1][0]=='project_evidence'
  page.locator('[data-op=conversations]').click();page.get_by_role('button',name='बातचीत खोलें').click();page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_text('<img src=x onerror=alert(1)>',exact=True).wait_for();assert page.locator('#out img').count()==0
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();assert page.locator('[data-op=projects]').inner_text()=='Portfolio';page.wait_for_function("document.getElementById('status').textContent === ''");page.locator('#logout').click();page.locator('#login').wait_for();assert page.locator('#out').inner_text()=='' and page.locator('#metrics').inner_text()==''
- assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 18 controls, explicit dashboard OTP/reload, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
+ assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 19 controls, explicit linked candidate/source/attachment return and OTP/reload, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.getenv('P34_CHROMIUM_EXECUTABLE') or None,headless=True,args=['--no-sandbox','--disable-background-networking'])
  try:
