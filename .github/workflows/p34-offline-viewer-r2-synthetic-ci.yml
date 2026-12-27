@@ -1,0 +1,95 @@
+# Test-only branch. No live archive/profile, DB, deploy, secret or host access.
+name: P34 isolated offline viewer R2 synthetic Chromium CI
+on:
+  push:
+    branches: [qa/p34-offline-viewer-r2-synthetic-20261228]
+    paths:
+      - '.github/workflows/p34-offline-viewer-r2-synthetic-ci.yml'
+permissions:
+  contents: read
+concurrency:
+  group: p34-offline-viewer-r2-synthetic-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline-viewer:
+    if: github.repository == 'manish91082-coder/portfolio-intelligence-os' && github.ref == 'refs/heads/qa/p34-offline-viewer-r2-synthetic-20261228' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact base and only three scoped additions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 2b05ca1a08d1f15574287c16669d6ae3a6f31223
+          test "$(git rev-list --count HEAD^..HEAD)" = 1
+          expected=$(printf '%s\n' '.github/workflows/p34-offline-viewer-r2-synthetic-ci.yml' 'review/offline-archive-viewer-r2-synthetic/synthetic-fixture-exact.zip' 'review/offline-archive-viewer-r2-synthetic/synthetic-fixture-manifest.json')
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --diff-filter=A --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          cd review/offline-archive-viewer-r2-synthetic
+          test "$(sha256sum synthetic-fixture-exact.zip | cut -d' ' -f1)" = 8ba56d06db33ec0385a698ec9b0bbc68220bd6221a63e4828263e8c949c6bc86
+          test "$(sha256sum synthetic-fixture-manifest.json | cut -d' ' -f1)" = 5618a8fa8533541389dedb1a4ce8d6039f10b1ed14ee532925302b7ee89421bf
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - name: Extract only exact reviewed fictional fixture bytes to runner scratch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PYVERIFY'
+          import hashlib,json,zipfile,os,re
+          from pathlib import Path
+          h=lambda b:hashlib.sha256(b).hexdigest()
+          p=Path('review/offline-archive-viewer-r2-synthetic'); manifest=json.loads((p/'synthetic-fixture-manifest.json').read_text()); archive=p/'synthetic-fixture-exact.zip'; out=Path(os.environ['RUNNER_TEMP'])/'p34-synthetic-viewer-r2'; out.mkdir(mode=0o700,exist_ok=False)
+          assert manifest['scope']=='FICTIONAL_SYNTHETIC_ONLY' and h(archive.read_bytes())==manifest['archive_sha256'] and archive.stat().st_size==manifest['archive_bytes']
+          root={'viewer.js','viewer_synthetic_only.html','build_fixtures.py','test_node.cjs','test_browser.py','fixture_profile.json','fixture_cases.json'}
+          with zipfile.ZipFile(archive) as z:
+              names=z.namelist(); assert len(names)==98 and len(names)==len(set(names)) and set(names)==set(manifest['files']) and z.testzip() is None
+              assert set(n for n in names if '/' not in n)==root
+              cases=json.loads(z.read('fixture_cases.json')); fixtures=set(cases['fixtures']); assert len(fixtures)==45
+              assert set(n for n in names if '/' in n)=={'fixtures/'+s+ext for s in fixtures for ext in ['.html','.zip']}|{'fixtures/wrong_archive_sha.zip'}
+              for info in z.infolist():
+                  name=info.filename; assert name in root or re.fullmatch(r'fixtures/[a-z0-9_]+\.(?:html|zip)',name)
+                  assert info.file_size==manifest['files'][name]['bytes']<=100000 and not info.is_dir() and ((info.external_attr>>16)&0o170000)==0o100000
+                  data=z.read(info); assert h(data)==manifest['files'][name]['sha256']
+                  f=out/name; f.parent.mkdir(exist_ok=True,mode=0o700); f.write_bytes(data)
+          print('Verified 98 fictional files, 45 pinned cases; no owner profile or source values.')
+          PYVERIFY
+      - name: Install exact synthetic-test-only Playwright and Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip --isolated install --disable-pip-version-check --index-url https://pypi.org/simple playwright==1.62.0
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Validate Node parser and actual Chromium desktop/mobile with no network
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/p34-synthetic-viewer-r2"
+          python_bin=$(readlink -f "$(command -v python)")
+          node_bin=$(readlink -f "$(command -v node)")
+          user_id=$(id -u); group_id=$(id -g)
+          test "$user_id" != 0
+          test -x "$python_bin" && test -x "$node_bin"
+          test "$(node --version)" = v24.13.0
+          # New OS network namespace (fail closed if unavailable), no inherited credential env.
+          # Run non-root; local file fixture only. Browser context is separately offline and blocks requests/SWs.
+          sudo unshare --net -- setpriv --reuid "$user_id" --regid "$group_id" --init-groups -- \
+            env -i HOME="$HOME" PATH="$PATH" PYTHONDONTWRITEBYTECODE=1 NODE_BIN="$node_bin" PYTHON_BIN="$python_bin" ROOT="$root" \
+            /bin/bash -ec '
+              cd "$ROOT"
+              "$NODE_BIN" --check viewer.js
+              "$NODE_BIN" --check test_node.cjs
+              "$NODE_BIN" test_node.cjs > node-result.json
+              "$PYTHON_BIN" -c "import ast; ast.parse(open(\"test_browser.py\").read())"
+              "$PYTHON_BIN" test_browser.py > browser-result.json
+              "$PYTHON_BIN" -c "import json; n=json.load(open(\"node-result.json\")); b=json.load(open(\"browser-result.json\")); assert n[\"tests_passed\"]==56 and n[\"tests_failed\"]==0 and not n[\"raw_data_used\"] and n[\"external_calls\"]==0; assert b[\"actual_browser\"] and b[\"tests_passed\"]==47 and b[\"network_request_count\"]==0 and not b[\"raw_data_used\"] and not b[\"actual_mobile_device\"]; print(\"Verified 56 Node + 47 Chromium checks; 390/1440 simulated viewports, no observed network; no real archive or deployment.\")"
+            '
