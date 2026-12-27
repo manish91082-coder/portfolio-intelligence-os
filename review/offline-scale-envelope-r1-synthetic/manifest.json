@@ -1,0 +1,65 @@
+{
+  "scope": "SOURCE_ONLY_SYNTHETIC_SCALE_ADDON_R1",
+  "base_branch": "qa/p34-offline-viewer-r2-synthetic-20261228",
+  "prior_ci": 52159718957,
+  "existing_viewer_unchanged": true,
+  "archive_activated": false,
+  "owner_profile_enabled": false,
+  "files": {
+    "README.md": {
+      "bytes": 2599,
+      "sha256": "44eaf27a5b89ee4055d841dc5f79603ded2251cf3e2dda531e5a8d5458c11deb"
+    },
+    "viewer.js": {
+      "bytes": 29921,
+      "sha256": "5dae30f8a6733f951b4d589c3464c0ae16f78b9fed15906a0211ab8fa25e331b"
+    },
+    "viewer_synthetic_only.html": {
+      "bytes": 35208,
+      "sha256": "cd669af9a418fb4c5caa8b9435539e7349f6b1fa148e2030b99d106c7627ca5d"
+    },
+    "build_scale.py": {
+      "bytes": 10835,
+      "sha256": "4150e2ecb632a8d2696878cdb2f166b1d67651828c4e35e71aa8e01aeec107eb"
+    },
+    "test_scale_node.cjs": {
+      "bytes": 5706,
+      "sha256": "fc357e3f249bdee8f18b99ee8a87e313eb6b88b3c0d4802bc3e03bca035c6a8a"
+    },
+    "test_scale_browser.py": {
+      "bytes": 6797,
+      "sha256": "7de7d57899abf0aff4ff84c9646947803d5d9641a934859bc4a02a2938b91a62"
+    },
+    "scale.zip": {
+      "bytes": 417390,
+      "sha256": "8245b2cd44ca439a9d1c5c53013b52da03ad4f3a3b4f61ceda4ea22d85b01240"
+    },
+    "scale_wrong_sha.zip": {
+      "bytes": 417390,
+      "sha256": "fac3264c90de348e02b32b5f1be564e00766c8c0373b3cd73286997161d776f6"
+    },
+    "scale.html": {
+      "bytes": 35253,
+      "sha256": "32713dec7c1ee39772f23baf8ee003dab43f6cd35ea9317ec751f73ee21cc18e"
+    },
+    "scale_profile.json": {
+      "bytes": 2181,
+      "sha256": "1bad6928a7ef81d6cdbf4189951993731fa5ae5ae77526ec93eb1e0835af4912"
+    },
+    "scale_envelope.json": {
+      "bytes": 1655,
+      "sha256": "e76d905524a2d06535853b16d720ca960b3147a72fd15b30f56a55425b8ab0b9"
+    },
+    "node_qa.json": {
+      "bytes": 849,
+      "sha256": "2f9446c76011abf7813825d9ecc7ed46602b2b96fe1f6486877094151f25520b"
+    }
+  },
+  "test_receipt": {
+    "existing_node_passed": 56,
+    "new_node_passed": 9,
+    "new_actual_browser": "PENDING_INDEPENDENT_REVIEW_AND_ISOLATED_CI",
+    "new_browser_source_syntax": "PASS",
+    "new_browser_expected_groups": 12
+  }
+}
