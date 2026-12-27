@@ -113,6 +113,28 @@ try{
   await db.exec('RESET ROLE')
  }
  await db.exec('SET ROLE p34_fixture_owner');await readOnly();
+ // PostgreSQL 17 aclexplode rejects zero-dimensional empty arrays. Exact guard
+ // converts both absent per-column ACL and explicit empty ACL to SQL NULL only.
+ const aclEmpty=await db.query("SELECT count(*)::int AS n FROM (VALUES(NULL::aclitem[]),('{}'::aclitem[])) x(acl) CROSS JOIN LATERAL aclexplode(CASE WHEN cardinality(x.acl)>0 THEN x.acl ELSE NULL::aclitem[] END) a");
+ const nullColumns=await db.query("SELECT count(*)::int AS n FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relkind='r' AND a.attnum>0 AND NOT a.attisdropped AND a.attacl IS NULL",[ns]);
+ check(aclEmpty.rows[0].n===0&&nullColumns.rows[0].n>0,'NULL and zero-dimensional empty ACL have no explicit grant');
+ const schemaSql=file('./schema.review.sql'),aclGuard=schemaSql.slice(schemaSql.indexOf('DO $acl$'));
+ assert(aclGuard.startsWith('DO $acl$')&&aclGuard.trim().endsWith('$acl$;'));
+ for(const [grant,counter,label] of [
+  ['GRANT USAGE ON SCHEMA '+ns+' TO p34_unrelated_fixture','bad_schema_acl','schema'],
+  ['GRANT SELECT ON '+table('snapshot')+' TO p34_unrelated_fixture','bad_table_acl','table'],
+  ['GRANT SELECT (capture_sha) ON '+table('snapshot')+' TO p34_unrelated_fixture','bad_column_acl','column'],
+  ['GRANT EXECUTE ON FUNCTION '+ns+'.reject_mutation() TO p34_unrelated_fixture','bad_function_acl','function']
+ ]){
+  await db.exec('BEGIN');try{
+   await db.exec(grant);
+   const r=await summary();assert.equal(Number(r[counter]),1);
+   for(const k of ['bad_schema_acl','bad_table_acl','bad_column_acl','bad_function_acl'])if(k!==counter)assert.equal(Number(r[k]),0);
+   await assert.rejects(db.exec(aclGuard),e=>e.code==='42501');
+   check(true,'explicit nonowner '+label+' ACL detected by readback and rejected by exact installer guard');
+  }finally{await db.exec('ROLLBACK')}
+  await readOnly()
+ }
  // No CASCADE: a deliberate independent dependency blocks rollback and leaves reviewed data intact.
  assert(!/\bCASCADE\b/i.test(rollback.replace(/^--.*$/gm,'')));
  await db.exec('CREATE VIEW p34.fixture_dependency AS SELECT capture_sha FROM '+table('snapshot'));

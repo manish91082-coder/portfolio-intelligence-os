@@ -214,10 +214,10 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA p34_userarchive_review FROM PUBLIC;
 -- Reject inherited explicit grants/default ACL residue on the new objects before the installer transaction can commit.
 DO $acl$
 BEGIN
- IF EXISTS(SELECT 1 FROM pg_namespace n CROSS JOIN LATERAL aclexplode(coalesce(n.nspacl,acldefault('n',n.nspowner))) a WHERE n.nspname='p34_userarchive_review' AND a.grantee<>n.nspowner)
- OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE n.nspname='p34_userarchive_review' AND c.relkind='r' AND a.grantee<>c.relowner)
- OR EXISTS(SELECT 1 FROM pg_attribute c JOIN pg_class t ON t.oid=c.attrelid JOIN pg_namespace n ON n.oid=t.relnamespace CROSS JOIN LATERAL aclexplode(coalesce(c.attacl,'{}'::aclitem[])) a WHERE n.nspname='p34_userarchive_review' AND c.attnum>0 AND NOT c.attisdropped AND a.grantee<>t.relowner)
- OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE n.nspname='p34_userarchive_review' AND a.grantee<>p.proowner)
+ IF EXISTS(SELECT 1 FROM pg_namespace n CROSS JOIN LATERAL aclexplode(CASE WHEN cardinality(coalesce(n.nspacl,acldefault('n',n.nspowner)))>0 THEN coalesce(n.nspacl,acldefault('n',n.nspowner)) ELSE NULL::aclitem[] END) a WHERE n.nspname='p34_userarchive_review' AND a.grantee<>n.nspowner)
+ OR EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(CASE WHEN cardinality(coalesce(c.relacl,acldefault('r',c.relowner)))>0 THEN coalesce(c.relacl,acldefault('r',c.relowner)) ELSE NULL::aclitem[] END) a WHERE n.nspname='p34_userarchive_review' AND c.relkind='r' AND a.grantee<>c.relowner)
+ OR EXISTS(SELECT 1 FROM pg_attribute c JOIN pg_class t ON t.oid=c.attrelid JOIN pg_namespace n ON n.oid=t.relnamespace CROSS JOIN LATERAL aclexplode(CASE WHEN cardinality(c.attacl)>0 THEN c.attacl ELSE NULL::aclitem[] END) a WHERE n.nspname='p34_userarchive_review' AND c.attnum>0 AND NOT c.attisdropped AND a.grantee<>t.relowner)
+ OR EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace CROSS JOIN LATERAL aclexplode(CASE WHEN cardinality(coalesce(p.proacl,acldefault('f',p.proowner)))>0 THEN coalesce(p.proacl,acldefault('f',p.proowner)) ELSE NULL::aclitem[] END) a WHERE n.nspname='p34_userarchive_review' AND a.grantee<>p.proowner)
  THEN RAISE EXCEPTION 'review namespace ACL is not owner-only' USING ERRCODE='42501';
  END IF;
 END
