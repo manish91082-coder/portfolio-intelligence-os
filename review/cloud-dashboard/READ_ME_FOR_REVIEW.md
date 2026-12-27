@@ -30,3 +30,16 @@ The separate source-association reader is a dormant evidence-review projection o
 
 ### Base-mode approved source coverage (source only)
 This owner-authenticated, read-only route is available using only the original source identity, existing approved mapping pin and original base reader ACL. No isolated metadata pin, DSN or provider access is needed. It gives per-canonical-project approved mapping pair counts, matched stored-digest project-message candidates, matching reference occurrences, separate distinct conversations, and SHA-confirmed candidate counts (server-side hash of at most 500 candidates of up to 1MiB each; 501st fails closed, no partial aggregate or raw text result). A repeated project-message across projects is not a distinct global message; distinct conversation counts are deduplicated. Absence of verified evidence is not evidence of missing archive content or unassigned membership. Original project/context/search and approval semantics are unchanged. Portfolio/Audit navigation, filter and existing approved-source links are read-only; unbound mapping reports unknown. No new schema, grant, credential, live database call, provider action or deployment. Native fixture source included for future disposable execution, not claimed run remotely.
+
+### Future dormant workstream + source-association host pins (source only)
+Both protected owner-test host adapters accept only a complete server-side configuration for both separate metadata contracts, and only after the existing exact mapping + paired typed/attachment pins select the distinct reviewed isolated direct reader endpoint. The base DSN is retained and not used for these two scopes. No credentials, private pins, grant, migration, activation or deployment are supplied here. The seven optional names are:
+
+- P34_EXPECTED_WORKSTREAM_OVERLAY_VERSION
+- P34_EXPECTED_WORKSTREAM_OVERLAY_SNAPSHOT_SHA256
+- P34_EXPECTED_WORKSTREAM_OVERLAY_INDEX_MANIFEST_SHA256
+- P34_EXPECTED_WORKSTREAM_OVERLAY_ROWSET_SHA256
+- P34_EXPECTED_SOURCE_ASSOCIATION_VERSION
+- P34_EXPECTED_SOURCE_ASSOCIATION_MANIFEST_SHA256
+- P34_EXPECTED_SOURCE_ASSOCIATION_ROWSET_SHA256
+
+All absent keeps both routes unknown/unbound with no new schema query. Partial, empty, invalid or noncanonical versions/digests, base-only mode, wrong endpoint, owner-verification, bootstrap, production and increment binding fail closed. Versions are exact positive decimal int32 strings; digests exact lowercase SHA-256. Neither client requests nor arbitrary environment keys can select a different source. The exact existing owner session, read-only role, native admission/ACL, source identity, current pins and final rowset recheck still gate each read; do not configure until independently approved exact four-function/two-schema ACL and isolated restricted-role tests have passed. No fallback to base, no source assignment, raw body, approval or execution. Future rollback of these scopes removes all seven optional keys together and preserves existing base/pair configuration; review native rollback separately under existing exact scope. Synthetic tests only, no live binding evidence.

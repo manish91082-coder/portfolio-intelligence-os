@@ -128,8 +128,8 @@ class TestApp(unittest.TestCase):
    f.active=True
    def read(op,args):return {'action':'read','operation':op,'args':args}
    typed=read('typed_graph',{'project_id':'P32','offset':0});attach=read('attachment_summary',{});inc=read('increment_summary',{})
-   for req in (typed,attach,inc):self.assertTrue(json.loads(self.req(a,req,C)[2])['status'].endswith('_NOT_BOUND'))
-   self.assertFalse(any('p34_intelligence.' in sql or 'p34_attachment_review.' in sql or 'p34_increment.' in sql for sql,_ in d.calls))
+   for req in (typed,attach,inc,read('overlay_workstreams',{}),read('source_associations',{})):self.assertTrue(json.loads(self.req(a,req,C)[2])['status'].endswith('_NOT_BOUND'))
+   self.assertFalse(any('p34_intelligence.' in sql or 'p34_attachment_review.' in sql or 'p34_increment.' in sql or 'p34_registry_overlay_review.' in sql or 'p34_source_association_review.' in sql for sql,_ in d.calls))
    a=configured({**owner,**pins});connector.assert_called_once_with(ISOLATED_DSN,expected_endpoint=ISOLATED_HOST)
    self.assertEqual(a.db.expected_review_projection_sha,hx.P);self.assertEqual(a.db.expected_attachment_snapshot_sha,hx.A);self.assertIsNone(a.db.expected_increment_fixture_sha)
    before=len(d.calls);self.assertEqual(self.req(a,typed)[0],401);self.assertEqual(len(d.calls),before)
@@ -140,5 +140,41 @@ class TestApp(unittest.TestCase):
    d.foreign=True;self.assertEqual(self.req(a,typed,C)[0],503);d.foreign=False
    d.bound=False;self.assertEqual(self.req(a,typed,C)[0],503);self.assertEqual(json.loads(self.req(a,attach,C)[2])['status'],'ATTACHMENT_METADATA_NOT_BOUND')
    self.assertEqual(self.req(a,{'action':'logout'},C)[0],200);self.assertEqual(self.req(a,attach,C)[0],401)
+
+
+ def test_dormant_future_pair_owner_only_and_no_new_schema_default(self):
+  from test_provider_binding_parity import BASE_DSN,ISOLATED_DSN,ISOLATED_HOST,ISOLATED,PAIR,DORMANT,DORMANT_PIN_KEYS,M,OVERLAY_FIXTURE,ASSOCIATION_FIXTURE,DormantDB
+  root=Path(__file__).resolve().parent
+  h=hashlib.sha256((root/'SHA256SUMS').read_bytes()).hexdigest()
+  env={'P34_EXPECTED_FALLBACK_ADAPTER_SHA256':h,'RENDER':'true','RENDER_SERVICE_TYPE':'web','RENDER_SERVICE_ID':'srv-test','P34_EXPECTED_RENDER_SERVICE_ID':'srv-test','RENDER_GIT_COMMIT':'c'*40,'P34_EXPECTED_FALLBACK_COMMIT':'c'*40,'RENDER_GIT_REPO_SLUG':'example/fixture','P34_EXPECTED_FALLBACK_REPO':'example/fixture','RENDER_EXTERNAL_HOSTNAME':O[8:],'P34_FALLBACK_MODE':'bootstrap-closed'}
+  for key in DORMANT_PIN_KEYS:
+   for value in ('',DORMANT[key]):
+    with self.assertRaises(Closed):configured({**env,key:value})
+  f=OTPFixture();f.auth=ManagedOwner(B,O,U,UP,E,f.call);d=DormantDB()
+  owner={**env,'P34_FALLBACK_MODE':'app-owner-review','P34_RUNTIME_MODE':'owner-test','P34_AUTH_BASE':B,'P34_OWNER_USER_ID':U,'P34_OWNER_EMAIL':E,'P34_AUTH_COOKIE_NAME':UP,'P34_READ_DSN':BASE_DSN,'P34_SOURCE_SHA256':H,'P34_TARGET_MESSAGES':'4','P34_EXPECTED_SOURCE_PROJECT_ID':SOURCE_PROJECT,'P34_EXPECTED_MAPPING_SHA256':M}
+  with patch('render_only.ManagedOwner',return_value=f.auth) as auth,patch('render_only.postgres_connector',return_value=lambda:d) as connector:
+   for bad in (DORMANT,{**PAIR,**ISOLATED,DORMANT_PIN_KEYS[0]:''},{**PAIR,**ISOLATED,**DORMANT,DORMANT_PIN_KEYS[-1]:'bad'},{**PAIR,**ISOLATED,**DORMANT,'P34_RUNTIME_MODE':'owner-verification'}):
+    with self.assertRaises(Closed):configured({**owner,**bad})
+   self.assertFalse(auth.called);self.assertFalse(connector.called)
+   a=configured({**owner,**PAIR,**ISOLATED});connector.assert_called_once_with(ISOLATED_DSN,expected_endpoint=ISOLATED_HOST);connector.reset_mock()
+   self.assertIsNone(a.db.expected_workstream_overlay_pins);self.assertIsNone(a.db.expected_source_association_pins)
+   f.active=True
+   def read(op,args=None):return {'action':'read','operation':op,'args':args or {}}
+   for op in ('overlay_workstreams','source_associations'):
+    self.assertTrue(json.loads(self.req(a,read(op),C)[2])['status'].endswith('_NOT_BOUND'))
+   self.assertFalse(any('p34_registry_overlay_review.' in sql or 'p34_source_association_review.' in sql for sql,_ in d.calls))
+   a=configured({**owner,**PAIR,**ISOLATED,**DORMANT});connector.assert_called_once_with(ISOLATED_DSN,expected_endpoint=ISOLATED_HOST)
+   self.assertEqual(a.db.expected_workstream_overlay_pins,OVERLAY_FIXTURE);self.assertEqual(a.db.expected_source_association_pins,ASSOCIATION_FIXTURE);self.assertIsNone(a.db.expected_increment_fixture_sha)
+   before=len(d.calls)
+   for op in ('overlay_workstreams','source_associations'):
+    self.assertEqual(self.req(a,read(op))[0],401)
+   self.assertEqual(len(d.calls),before)
+   for op,status in (('overlay_workstreams','WORKSTREAM_OVERLAY_REVIEWED'),('source_associations','SOURCE_ASSOCIATION_CANDIDATES')):
+    r=self.req(a,read(op),C);self.assertEqual(r[0],200);body=json.loads(r[2]);self.assertEqual(body['status'],status);self.assertFalse(body['execution_authorized'])
+    self.assertEqual(self.req(a,read(op,{'rowset_sha':M}),C)[0],503)
+   d.bad='wrong_pin'
+   for op in ('overlay_workstreams','source_associations'):
+    r=self.req(a,read(op),C);self.assertEqual(r[0],503);self.assertEqual(json.loads(r[2]),{'status':'PRIVATE_RUNTIME_CLOSED'})
+   d.bad=None;self.assertEqual(self.req(a,{'action':'logout'},C)[0],200);self.assertEqual(self.req(a,read('source_associations'),C)[0],401)
 
 if __name__=='__main__':unittest.main()
