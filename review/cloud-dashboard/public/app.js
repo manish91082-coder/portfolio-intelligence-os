@@ -204,6 +204,12 @@ function approvedSource(d,args,b){
  const r=d.evidence[0];if(!r||r.scope!=='approved_project'||r.project_id!==args.project_id||r.conversation_id!==args.conversation_id||r.node_id!==args.node_id||r.hash_verified!==true||r.author_role!=='user'||!['APPROVED_PRIMARY','APPROVED_SECONDARY'].includes(r.decision_status)||!sourceHash(r.body_sha256)||!bodyRange(r,args)||(b?.expectedSourceHash!==undefined&&b.expectedSourceHash!==r.body_sha256))return deny();
  describe(d,{sourceReturn:true,sourceArgs:{...args},sourceHash:r.body_sha256,originBack:candidateOrigin(args,b)||graphOrigin(args,b)||revenueSourceReturn(args,b)||timelineOrigin(args,b)||indexOrigin(args,b)?b:null});bodyControls('project_evidence',args,r,b);
 }
+// SQL counts are cardinalities of actual candidate/verified node sets and their
+// distinct conversations. Validate relations before any cache, diagnostic or queue.
+function coverageCountRelations(x){
+ const p=x.approved_mapping_pairs,n=x.stored_digest_project_nodes,c=x.source_conversations,v=x.hash_verified_project_nodes,h=x.hash_verified_conversations,refs=x.reference_occurrences;
+ return c<=p&&(n===0)===(c===0)&&(n===0)===(refs===0)&&(v===0)===(h===0)&&(!p?n===0:true)&&(v!==n||h===c)&&c-h<=n-v;
+}
 function coverageState(d){
  const num=x=>Number.isInteger(x)&&x>=0&&x<=1000000,keys=['stored_digest_project_nodes','reference_occurrences','source_conversations','hash_verified_project_nodes','hash_verified_conversations'];
  if(d?.scope!=='approved_source_coverage'||d.execution_authorized!==false||!Array.isArray(d.items))return 'INVALID';
@@ -212,25 +218,76 @@ function coverageState(d){
  }
  const z=d.totals;
  if(d.status!=='SOURCE_COVERAGE_REVIEWED'||d.candidate_limit!==500||!/^[a-f0-9]{64}$/.test(d.mapping_manifest_sha256||'')||!z||Object.keys(z).length!==9||![...keys,'archive_conversations','canonical_projects','approved_mapping_pairs','projects_with_hash_verified_sources'].every(k=>num(z[k]))||d.items.length!==z.canonical_projects||d.items.length<1||d.items.length>35)return 'INVALID';
- const valid=x=>keys.every(k=>num(x[k]))&&x.stored_digest_project_nodes<=500&&x.reference_occurrences>=x.stored_digest_project_nodes&&x.source_conversations<=Math.min(x.stored_digest_project_nodes,z.archive_conversations)&&x.hash_verified_project_nodes<=x.stored_digest_project_nodes&&x.hash_verified_conversations<=Math.min(x.hash_verified_project_nodes,x.source_conversations);
+ const valid=x=>keys.every(k=>num(x[k]))&&x.stored_digest_project_nodes<=500&&x.reference_occurrences>=x.stored_digest_project_nodes&&x.source_conversations<=Math.min(x.stored_digest_project_nodes,z.archive_conversations)&&x.hash_verified_project_nodes<=x.stored_digest_project_nodes&&x.hash_verified_conversations<=Math.min(x.hash_verified_project_nodes,x.source_conversations)&&coverageCountRelations(x);
  const ids=new Set();if(!valid(z))return 'INVALID';
  for(const r of d.items){if(!r||Object.keys(r).length!==7||!/^P(?:[0-2][0-9]|3[0-4])$/.test(r.project_id||'')||ids.has(r.project_id)||!num(r.approved_mapping_pairs)||r.approved_mapping_pairs>z.archive_conversations||!valid(r)||r.source_conversations>r.approved_mapping_pairs)return 'INVALID';ids.add(r.project_id)}
  for(const k of ['stored_digest_project_nodes','reference_occurrences','hash_verified_project_nodes','approved_mapping_pairs'])if(z[k]!==d.items.reduce((a,r)=>a+r[k],0))return 'INVALID';
  for(const k of ['source_conversations','hash_verified_conversations'])if(z[k]<Math.max(...d.items.map(r=>r[k]))||z[k]>d.items.reduce((a,r)=>a+r[k],0))return 'INVALID';
+ if(z.source_conversations-z.hash_verified_conversations>d.items.reduce((a,r)=>a+r.source_conversations-r.hash_verified_conversations,0))return 'INVALID';
  if(z.projects_with_hash_verified_sources!==d.items.filter(r=>r.hash_verified_project_nodes>0).length)return 'INVALID';
  return 'REVIEWED'
 }
+// Read-only triage of the already-validated bounded historical coverage counters.
+// Distinct per-project mapping-pair gaps are not missing/archive-unassigned claims.
+const coverageReviewOrder=['NODE_CHECK_GAP','MAPPED_NO_CANDIDATES','MAPPED_CONVERSATION_GAP','NO_APPROVED_MAPPING','NO_COUNT_GAP'];
+function coverageReviewQueue(d){
+ if(coverageState(d)!=='REVIEWED')return null;
+ const totals=Object.fromEntries(coverageReviewOrder.map(k=>[k,0])),byId=Object.create(null);
+ for(const r of d.items){
+  const p=r.approved_mapping_pairs,n=r.stored_digest_project_nodes,v=r.hash_verified_project_nodes,h=r.hash_verified_conversations;
+  const group=p===0?'NO_APPROVED_MAPPING':n===0?'MAPPED_NO_CANDIDATES':v<n?'NODE_CHECK_GAP':h<p?'MAPPED_CONVERSATION_GAP':'NO_COUNT_GAP';
+  byId[r.project_id]=Object.freeze({group,nodeGap:n-v,mappingGap:p-h});
+  totals[group]++;
+ }
+ if(Object.values(totals).reduce((x,y)=>x+y,0)!==d.items.length)return null;
+ return {totals,byId};
+}
+function coverageReviewLabel(k){return ({
+ NODE_CHECK_GAP:t('कुछ दर्ज नोड जाँच में पास नहीं','Some recorded nodes did not verify'),
+ MAPPED_NO_CANDIDATES:t('मैपिंग है, इस जाँच में उम्मीदवार नहीं','Mapping recorded, no candidates in this check'),
+ MAPPED_CONVERSATION_GAP:t('मंज़ूर जोड़ों में जाँची बातचीत कम','Fewer verified conversations than approved pairs'),
+ NO_APPROVED_MAPPING:t('इस जाँच में मंज़ूर मैपिंग नहीं','No approved mapping in this check'),
+ NO_COUNT_GAP:t('इस सीमित जाँच में गिनती का अंतर नहीं','No count gap in this bounded check')
+ })[k]||''}
+function coverageReviewNext(k){return ({
+ NODE_CHECK_GAP:t('अगली समीक्षा: मौजूदा मंज़ूर स्रोत और छूटे प्रमाण के जाँच कारण देखें; अपने-आप प्रमाण न जोड़ें।','Next review: inspect approved sources and why evidence did not verify; do not add evidence automatically.'),
+ MAPPED_NO_CANDIDATES:t('अगली समीक्षा: मंज़ूर मैपिंग और दर्ज स्रोत उम्मीदवार का मिलान देखें।','Next review: inspect approved mappings and recorded source candidates.'),
+ MAPPED_CONVERSATION_GAP:t('अगली समीक्षा: किस मंज़ूर बातचीत का जाँचा स्रोत इस चेक में नहीं है, अलग पुष्टि करें।','Next review: separately verify which approved conversations lack a verified source in this check.'),
+ NO_APPROVED_MAPPING:t('अगली समीक्षा: प्रोजेक्ट संदर्भ और आर्काइव उम्मीदवार अलग देखें; असाइनमेंट स्वतः नहीं।','Next review: inspect project context and archive candidates separately; no automatic assignment.'),
+ NO_COUNT_GAP:t('अगली समीक्षा: इन प्रमाणों से तथ्य, वर्तमान निर्णय या पूर्ण आर्काइव अपने-आप सिद्ध नहीं।','Next review: these counts do not prove facts, a current decision or complete archive coverage.')
+ })[k]||''}
 function coveragePanel(d){
- const state=coverageState(d);if(state==='INVALID'){$('out').append(node('p',t('स्रोत कवरेज उत्तर सत्यापित नहीं।','Source coverage response not verified.')));return}
+ const state=coverageState(d),g=generation,current=()=>active&&generation===g&&lastPanel==='source_coverage';
+ if(state==='INVALID'){$('out').append(node('p',t('स्रोत कवरेज उत्तर सत्यापित नहीं।','Source coverage response not verified.')));return}
  if(state==='UNBOUND'){$('panel-state').textContent=t('मंज़ूर मैपिंग नहीं जुड़ी','Approved mapping not connected');$('out').append(node('p',t('मंज़ूर स्रोत कवरेज अज्ञात है; सामान्य आर्काइव खोज अलग उपलब्ध है।','Approved-source coverage is unknown; ordinary archive search remains separate.')));return}
+ const queue=coverageReviewQueue(d);if(!queue){$('out').append(node('p',t('स्रोत कवरेज उत्तर सत्यापित नहीं।','Source coverage response not verified.')));return}
  const z=d.totals;
  $('panel-state').textContent=t('ऐतिहासिक प्रमाण कवरेज','Historical evidence coverage');$('authority').textContent=d.authority||'';
  const info=node('article');info.append(node('h3',t('कैनोनिकल प्रोजेक्ट कवरेज','Canonical project coverage')),node('p',t('मैपिंग जोड़े, अलग बातचीत और प्रोजेक्ट-संदेश प्रमाण अलग गिनतियाँ हैं।','Mapping pairs, distinct conversations and project-message evidence are different measures.')));
  historicalFields(info,z,[['canonical_projects','कैनोनिकल प्रोजेक्ट','Canonical projects'],['projects_with_hash_verified_sources','हैश-जाँचे प्रमाण वाले प्रोजेक्ट','Projects with hash-verified evidence'],['archive_conversations','आर्काइव बातचीत','Archived conversations'],['approved_mapping_pairs','मंज़ूर मैपिंग जोड़े','Approved mapping pairs'],['source_conversations','मंज़ूर स्रोत वाली अलग बातचीत','Distinct conversations with candidate evidence'],['hash_verified_conversations','हैश-जाँचे प्रमाण वाली अलग बातचीत','Distinct conversations with hash-verified evidence'],['stored_digest_project_nodes','दर्ज प्रोजेक्ट-संदेश प्रमाण','Stored-digest project-message candidates'],['hash_verified_project_nodes','हैश-जाँचे प्रोजेक्ट-संदेश प्रमाण','Hash-verified project-message evidence'],['reference_occurrences','संदर्भ बार','Reference occurrences']]);
  info.append(node('p',t('इस जाँच में हैश-जाँचा मंज़ूर प्रमाण नहीं मिला: ','No hash-verified approved evidence in this check: ')+(z.archive_conversations-z.hash_verified_conversations)+' · '+t('इसका मतलब डेटा गायब या बातचीत असंबद्ध नहीं है।','This does not mean data is absent or conversations are unassigned.')),node('p',t('नोड सीमा: ','Candidate limit: ')+d.candidate_limit));$('out').append(info);
- const filter=node('div');filter.className='filter-tools';const query=inputLabel(filter,'coverage-filter','प्रोजेक्ट खोजें','Filter projects');const mode=selectLabel(filter,'coverage-mode','कवरेज','Coverage',[['',t('सभी','All')],['verified',t('जाँचा प्रमाण मिला','Has verified evidence')],['unverified',t('जाँचा प्रमाण नहीं मिला','No verified evidence')]]);const list=node('div');list.className='portfolio-cards';const count=node('p');count.setAttribute('aria-live','polite');$('out').append(filter,count,list);
+ const review=node('article');review.append(node('h3',t('प्रमाण समीक्षा कतार','Evidence review queue')),node('p',t('हर प्रोजेक्ट एक मुख्य गिनती-स्थिति में है। ये सिर्फ इसी सीमित ऐतिहासिक जाँच का परिणाम है; अनुपस्थित डेटा, प्राथमिकता, असाइनमेंट, वर्तमान निर्णय या पूरे आर्काइव की पूर्णता नहीं।','Each project is in one primary count category from this bounded historical check; not a claim of absent data, priority, assignment, current decision or complete archive.')));
+ const summary=node('ul');for(const k of coverageReviewOrder)summary.append(node('li',coverageReviewLabel(k)+': '+queue.totals[k]));review.append(summary);$('out').append(review);
+ const filter=node('div');filter.className='topic-filters';const queryField=node('div'),coverageField=node('div'),reviewField=node('div');filter.append(queryField,coverageField,reviewField);const query=inputLabel(queryField,'coverage-filter','प्रोजेक्ट खोजें','Filter projects');const mode=selectLabel(coverageField,'coverage-mode','कवरेज','Coverage',[['',t('सभी','All')],['verified',t('जाँचा प्रमाण मिला','Has verified evidence')],['unverified',t('जाँचा प्रमाण नहीं मिला','No verified evidence')]]);const reviewMode=selectLabel(reviewField,'coverage-review-mode','समीक्षा स्थिति','Review status',[['',t('सभी समीक्षा स्थितियाँ','All review statuses')],...coverageReviewOrder.map(k=>[k,coverageReviewLabel(k)])]);const list=node('div');list.className='portfolio-cards';const count=node('p');count.setAttribute('aria-live','polite');$('out').append(filter,count,list);
  const label=p=>Array.from($('project').children).find(x=>x.value===p)?.textContent||p;
- function refresh(){list.replaceChildren();const q=query.value.trim().toLocaleLowerCase();const found=d.items.filter(r=>label(r.project_id).toLocaleLowerCase().includes(q)&&(!mode.value||(mode.value==='verified')===(r.hash_verified_project_nodes>0)));count.textContent=found.length+' / '+d.items.length+' '+t('कैनोनिकल प्रोजेक्ट','canonical projects');for(const r of found){const card=node('article');card.append(node('h3',label(r.project_id)));historicalFields(card,r,[['approved_mapping_pairs','मंज़ूर मैपिंग जोड़े','Approved mapping pairs'],['source_conversations','स्रोत बातचीत','Candidate source conversations'],['stored_digest_project_nodes','दर्ज प्रमाण उम्मीदवार','Stored-digest candidates'],['hash_verified_project_nodes','हैश-जाँचे प्रमाण','Hash-verified evidence'],['hash_verified_conversations','हैश-जाँची अलग बातचीत','Hash-verified conversations'],['reference_occurrences','संदर्भ बार','Reference occurrences']]);if(r.stored_digest_project_nodes>r.hash_verified_project_nodes)card.append(node('p',t('कुछ प्रमाण का हैश या आकार जाँच में पास नहीं हुआ।','Some candidate evidence did not pass hash or size checks.')));card.append(action(t('प्रोजेक्ट संदर्भ','Project context'),()=>run('context',{project_id:r.project_id})));if(r.stored_digest_project_nodes>0)card.append(action(t('मंज़ूर स्रोत देखें','Open approved sources'),()=>run('project_evidence_browse',{project_id:r.project_id,offset:0})));list.append(card)}if(!found.length)list.append(node('p',t('इस फिल्टर में कोई प्रोजेक्ट नहीं।','No projects match this filter.')))}query.oninput=refresh;mode.onchange=refresh;refresh();
+ let drawVersion=0;const navigate=(op,args,version)=>{if(current()&&version===drawVersion&&Object.hasOwn(queue.byId,args.project_id))return run(op,args)};
+ function refresh(){
+  if(!current())return;const version=++drawVersion;list.replaceChildren();const q=query.value.trim().toLocaleLowerCase();
+  if(!['','verified','unverified'].includes(mode.value)||!['',...coverageReviewOrder].includes(reviewMode.value)){count.textContent=t('फिल्टर सत्यापित नहीं।','Filter not verified.');return}
+  const found=d.items.filter(r=>label(r.project_id).toLocaleLowerCase().includes(q)&&(!mode.value||(mode.value==='verified')===(r.hash_verified_project_nodes>0))&&(!reviewMode.value||queue.byId[r.project_id].group===reviewMode.value));
+  count.textContent=found.length+' / '+d.items.length+' '+t('कैनोनिकल प्रोजेक्ट','canonical projects');
+  for(const r of found){
+   const card=node('article'),item=queue.byId[r.project_id];card.append(node('h3',label(r.project_id)),node('p',coverageReviewLabel(item.group)));
+   historicalFields(card,r,[['approved_mapping_pairs','मंज़ूर मैपिंग जोड़े','Approved mapping pairs'],['source_conversations','स्रोत बातचीत','Candidate source conversations'],['stored_digest_project_nodes','दर्ज प्रमाण उम्मीदवार','Stored-digest candidates'],['hash_verified_project_nodes','हैश-जाँचे प्रमाण','Hash-verified evidence'],['hash_verified_conversations','हैश-जाँची अलग बातचीत','Hash-verified conversations'],['reference_occurrences','संदर्भ बार','Reference occurrences']]);
+   card.append(node('p',t('इस जाँच में बिना जाँचे दर्ज नोड: ','Recorded nodes not verified in this check: ')+item.nodeGap+' · '+t('बिना जाँची बातचीत वाले मंज़ूर प्रोजेक्ट-जोड़े: ','Approved project-pairs without a verified conversation: ')+item.mappingGap),node('p',coverageReviewNext(item.group)));
+   if(r.stored_digest_project_nodes>r.hash_verified_project_nodes)card.append(node('p',t('कुछ प्रमाण का हैश या आकार जाँच में पास नहीं हुआ।','Some candidate evidence did not pass hash or size checks.')));
+   card.append(action(t('प्रोजेक्ट संदर्भ','Project context'),()=>navigate('context',{project_id:r.project_id},version)));
+   if(r.approved_mapping_pairs>0)card.append(action(t('मंज़ूर स्रोत देखें','Open approved sources'),()=>navigate('project_evidence_browse',{project_id:r.project_id,offset:0},version)));
+   list.append(card)
+  }
+  if(!found.length)list.append(node('p',t('इस फिल्टर में कोई प्रोजेक्ट नहीं।','No projects match this filter.')))
+ }
+ query.oninput=refresh;mode.onchange=refresh;reviewMode.onchange=refresh;refresh();
 }
 function associationPanel(d,args){
  const invalid=()=>{$('out').append(node('p',t('स्रोत संबंध उत्तर सत्यापित नहीं।','Source association response not verified.')))};
@@ -348,9 +405,9 @@ function diagnosticPanel(op,data){
    historicalFields(coverage,z,[['approved_mapping_pairs','मंज़ूर मैपिंग जोड़े','Approved mapping pairs'],['canonical_projects','कैनोनिकल प्रोजेक्ट','Canonical projects'],['projects_with_hash_verified_sources','हैश-जाँचे प्रमाण वाले प्रोजेक्ट','Projects with hash-verified evidence'],['stored_digest_project_nodes','दर्ज प्रमाण उम्मीदवार','Stored-digest candidates'],['hash_verified_project_nodes','हैश-जाँचे प्रमाण','Hash-verified nodes'],['archive_conversations','आर्काइव बातचीत','Archive conversations'],['hash_verified_conversations','हैश-जाँची अलग बातचीत','Distinct hash-verified conversations']]);
    coverage.append(node('p',t('इस जाँच में हैश/आकार सत्यापन नहीं हुआ: ','Candidate nodes not verified in this check: ')+(z.stored_digest_project_nodes-z.hash_verified_project_nodes)),node('p',t('मंज़ूर हैश-जाँचा प्रमाण नहीं मिला वाली बातचीत: ','Conversations without hash-verified approved evidence: ')+(z.archive_conversations-z.hash_verified_conversations)+' · '+t('यह गायब डेटा या असंबद्ध बातचीत की गिनती नहीं है।','Not a count of missing or unassigned conversations.')));
   }
-  coverage.append(action(t('मंज़ूर स्रोत कवरेज','Approved source coverage'),()=>run('source_coverage',{})));grid.append(coverage);
+  coverage.append(action(state==='REVIEWED'?t('मंज़ूर स्रोत कवरेज','Approved source coverage'):t('मंज़ूर स्रोत कवरेज दोबारा जाँचें','Recheck approved source coverage'),()=>run('source_coverage',{})));grid.append(coverage);
   const limits=diagnosticCard(t('3. स्वतंत्र समीक्षा लंबित/अज्ञात','3. Independent review not established'),t('पूरे स्रोत की समानता, तथ्य की सत्यता और वर्तमान निर्णय का स्वतंत्र प्रमाण इस ऐप में नहीं जुड़ा। हैश मिलना तथ्य की सत्यता नहीं है।','Complete source equivalence, factual accuracy and current-decision validation are not bound in this app. A matching hash is not proof of truth.'));
-  limits.append(node('p',t('अगला कदम: मंज़ूर स्रोत कवरेज में प्रोजेक्ट चुनें, फिर मूल स्रोत की पहचान और हैश देखें।','Next: choose a project in approved-source coverage, then inspect the original source and hash.')));grid.append(limits);
+  limits.append(node('p',state==='REVIEWED'?t('अगला कदम: मंज़ूर स्रोत कवरेज में प्रोजेक्ट चुनें, फिर मूल स्रोत की पहचान और हैश देखें।','Next: choose a project in approved-source coverage, then inspect the original source and hash.'):t('अगला कदम: कवरेज दोबारा सत्यापित करें; जब तक जाँच अज्ञात है, स्रोत गिनती नहीं।','Next: recheck coverage; no source counts while the check is unknown.')));grid.append(limits);
  }else{
   const cap=diagnosticCard(t('2. अलग कैप्चर की स्थिति','2. Separate captures'),captureUnbound(data.capture_status)?t('V2 और V3 स्टेजिंग, सामग्री और अलग मंज़ूरी की स्थिति अज्ञात; शून्य नहीं।','V2 and V3 staging, bodies and separate admission are unknown; not zero.'):unavailableCheck());
   cap.append(action(t('अलग कैप्चर की स्थिति','Separate capture status'),()=>run('capture_status',{})));grid.append(cap);

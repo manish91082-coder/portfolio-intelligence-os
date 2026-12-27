@@ -1,7 +1,7 @@
 /** Deterministic DOM-contract harness, not browser/layout proof. Evaluates exact existing app.js in VM. */
 import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
 const exact=new URL('../public/app.js',import.meta.url),src=readFileSync(exact,'utf8');
-assert.equal(createHash('sha256').update(src).digest('hex'),'e03f498607909df48759acdeede43decea57bd3fe0dc324d4f1929aeea3ad340');
+assert.equal(createHash('sha256').update(src).digest('hex'),'9fe04aa6f2cdf400187da3fa34702ebd5c5b0886bbb83ae4e2b6f428adfe7126');
 class Element {
  constructor(tag,id=''){this.tag=tag;this.id=id;this.children=[];this.dataset={};this.attrs={};this.value='';this.hidden=false;this._text='';this.className=''}
  append(...xs){this.children.push(...xs.map(x=>typeof x==='string'?Object.assign(new Element('#text'),{_text:x}):x))}
@@ -80,7 +80,7 @@ async function fetch(url,options){assert.equal(url,'/api/portfolio');const b=JSO
  return reply({conversation_id:mode==='global-foreign'?'foreign':a.conversation_id,node_id:a.node_id,body_sha256:(mode==='global-hash'?'d':'a').repeat(64),hash_verified:true,author_role:'user',title:'Archive fixture evidence',...bodyWindow(mode.startsWith('long-body')?'Fixture hash checked body'+'अ😀'.repeat(16000):'Fixture hash checked body',a),...(mode==='long-body-bad'?{body_end:7}:{})});
  }
  case 'context':case 'decisions':case 'tasks':return reply({items:[{project_id:'P32',name:'Fictional project',status:'Historical',next_action:'Recorded only'}],authority:'Historical registry only',execution_authorized:false});
- case 'projects':if(mode.startsWith('overlap-'))return reply({items:[{project_id:'P32',name:'Synthetic first',status:'Historical',cluster:'Knowledge'},{project_id:'P31',name:'Synthetic second',status:'Historical',cluster:'Research'}]});if(['return-fixture','ref-link','ref-link-nohash','ref-link-twohash','ref-link-dropmap'].includes(mode))return reply({items:[{project_id:'P32',name:'Synthetic biofuel facility',status:'Historical',cluster:'Energy'},{project_id:'P31',name:'Synthetic research revenue',status:'Historical',cluster:'Research'}]});if(mode==='home-many')return reply({items:Array.from({length:35},(_,i)=>({project_id:'P'+String(i).padStart(2,'0'),name:'Synthetic research '+i,status:'Historical',cluster:'Research'}))});if(mode==='home-projects-denied')return reply({},503);return reply({items:[{project_id:'P32',name:'Fictional project',status:'Historical',cluster:'Fixture',next_action:'Recorded next action'},...(['home','home-unlinked','home-defer','return-fixture'].includes(mode)?[{project_id:'P31',name:'Synthetic science research and revenue opportunity',status:'Historical pending',cluster:'Research',next_action:'Historical source review'}]:[])],authority:'Historical registry only'});
+ case 'projects':if(mode.startsWith('r2-coverage-'))return reply({items:[{project_id:'P32',name:'Synthetic first',status:'Historical',cluster:'Knowledge'},{project_id:'P31',name:'Synthetic second',status:'Historical',cluster:'Research'}]});if(mode.startsWith('overlap-'))return reply({items:[{project_id:'P32',name:'Synthetic first',status:'Historical',cluster:'Knowledge'},{project_id:'P31',name:'Synthetic second',status:'Historical',cluster:'Research'}]});if(['return-fixture','ref-link','ref-link-nohash','ref-link-twohash','ref-link-dropmap'].includes(mode))return reply({items:[{project_id:'P32',name:'Synthetic biofuel facility',status:'Historical',cluster:'Energy'},{project_id:'P31',name:'Synthetic research revenue',status:'Historical',cluster:'Research'}]});if(mode==='home-many')return reply({items:Array.from({length:35},(_,i)=>({project_id:'P'+String(i).padStart(2,'0'),name:'Synthetic research '+i,status:'Historical',cluster:'Research'}))});if(mode==='home-projects-denied')return reply({},503);return reply({items:[{project_id:'P32',name:'Fictional project',status:'Historical',cluster:'Fixture',next_action:'Recorded next action'},...(['home','home-unlinked','home-defer','return-fixture'].includes(mode)?[{project_id:'P31',name:'Synthetic science research and revenue opportunity',status:'Historical pending',cluster:'Research',next_action:'Historical source review'}]:[])],authority:'Historical registry only'});
  case 'candidate_review_list':{
   const root={...base,kind:a.kind};
   if(mode==='unbound')return reply({...root,status:'CANDIDATE_REVIEW_NOT_BOUND',items:[]});
@@ -105,6 +105,7 @@ async function fetch(url,options){assert.equal(url,'/api/portfolio');const b=JSO
  }
 
  case 'source_coverage':{
+ if(mode==='r2-coverage-http')return reply({},503);if(mode.startsWith('r2-coverage-'))return reply(r2CoverageFixture(mode));
  if(mode.startsWith('index-'))return mode==='index-unbound'?reply({scope:'approved_source_coverage',execution_authorized:false,status:'SOURCE_COVERAGE_NOT_BOUND',items:[],totals:null}):reply(indexCoverage());
  if(mode.startsWith('timeline-'))return reply(timelineCoverage());
  if(mode.startsWith('overlap-'))return reply(overlapCoverage());
@@ -343,4 +344,70 @@ await click('Open approved evidence 1');const oldCoverageReturn=buttons().find(x
 mode='home-many';await run('projects',{});assert(vm.runInContext("revenueHas('P32')",ctx));ixAt=calls.length;oldView=text();await oldReturnIndex.onclick();await oldIndexHome.onclick();await oldCoverageReturn.onclick();assert.equal(calls.length,ixAt);assert.equal(text(),oldView);ok('old return controls denied after authorized roster replacement even when old project remains');
 // Logout/login under same account and identical project/manifest cannot resurrect old callbacks.
 mode='index-ok';await run('projects',{});await run('source_coverage',{});await run('revenue_intelligence',{});selected('revenue-project','P32');await click('Approved conversation index');const logoutHome=buttons().find(x=>x.textContent==='Back to Revenue Intelligence');await click('Group all approved sources');await click('Open approved evidence 1');const logoutReturn=buttons().find(x=>x.textContent==='Return and recheck index');assert(logoutHome&&logoutReturn);await get('logout').onclick();owner=true;mode='index-ok';vm.runInContext("active=true;lang='en'",ctx);await run('projects',{});await run('source_coverage',{});ixAt=calls.length;oldView=text();await logoutReturn.onclick();await logoutHome.onclick();assert.equal(calls.length,ixAt);assert.equal(text(),oldView);ok('logout/re-login same roster and manifest denies old detached recheck and home return');
+
+// Evidence queue: five mutually exclusive count reasons using one already-admitted fixture response.
+const queueRow=(project_id,p,n,refs,c,v,h)=>({project_id,approved_mapping_pairs:p,stored_digest_project_nodes:n,reference_occurrences:refs,source_conversations:c,hash_verified_project_nodes:v,hash_verified_conversations:h});
+const reviewRows=[queueRow('P00',0,0,0,0,0,0),queueRow('P01',2,0,0,0,0,0),queueRow('P02',3,3,4,2,1,1),queueRow('P03',3,2,2,2,2,2),queueRow('P04',2,2,2,2,2,2)];
+function reviewData(rows=reviewRows){
+ const sum=k=>rows.reduce((a,r)=>a+r[k],0);
+ return {scope:'approved_source_coverage',execution_authorized:false,status:'SOURCE_COVERAGE_REVIEWED',mapping_manifest_sha256:'a'.repeat(64),candidate_limit:500,items:rows,totals:{archive_conversations:20,canonical_projects:rows.length,approved_mapping_pairs:sum('approved_mapping_pairs'),projects_with_hash_verified_sources:rows.filter(r=>r.hash_verified_project_nodes>0).length,stored_digest_project_nodes:sum('stored_digest_project_nodes'),reference_occurrences:sum('reference_occurrences'),source_conversations:sum('source_conversations'),hash_verified_project_nodes:sum('hash_verified_project_nodes'),hash_verified_conversations:sum('hash_verified_conversations')}}
+}
+function queueRead(d){return JSON.parse(vm.runInContext('JSON.stringify(coverageReviewQueue('+JSON.stringify(d)+'))',ctx))}
+function drawQueue(d,language='en'){owner=true;vm.runInContext('active=true;lang='+JSON.stringify(language)+';generation++;panel("source_coverage");$("out").replaceChildren();coveragePanel('+JSON.stringify(d)+')',ctx)}
+const qdata=reviewData();
+const qresult=queueRead(qdata);
+assert.deepEqual(qresult.totals,{NODE_CHECK_GAP:1,MAPPED_NO_CANDIDATES:1,MAPPED_CONVERSATION_GAP:1,NO_APPROVED_MAPPING:1,NO_COUNT_GAP:1});
+assert.deepEqual(qresult.byId.P02,{group:'NODE_CHECK_GAP',nodeGap:2,mappingGap:2});
+assert.deepEqual(qresult.byId.P03,{group:'MAPPED_CONVERSATION_GAP',nodeGap:0,mappingGap:1});
+assert.equal(qresult.byId.P01.mappingGap,2);ok('review reasons partition all approved coverage rows and retain distinct per-project gap counts');
+for(const bad of [
+ reviewData([queueRow('P00',0,1,1,0,0,0)]),
+ reviewData([queueRow('P01',1,0,1,0,0,0)]),
+ reviewData([queueRow('P01',2,2,2,2,2,1)]),
+ reviewData([queueRow('P01',2,2,2,2,1,0)]),
+ {...qdata,status:'SOURCE_COVERAGE_NOT_BOUND',items:[],totals:null}
+]){assert.equal(queueRead(bad),null)}ok('unknown and impossible distinct count relations do not create review queue');
+const queueBefore=calls.length;drawQueue(qdata);assert.equal(calls.length,queueBefore);assert(text().includes('Evidence review queue')&&text().includes('Some recorded nodes did not verify: 1')&&text().includes('No approved mapping in this check: 1')&&text().includes('not a claim of absent data, priority, assignment, current decision or complete archive'));ok('queue counts and caveats use existing response without new requests');
+selected('coverage-review-mode','MAPPED_NO_CANDIDATES');assert(text().includes('1 / 5 canonical projects')&&text().includes('Approved project-pairs without a verified conversation: 2'));assert.deepEqual(buttons().map(b=>b.textContent),['Project context','Open approved sources']);assert.equal(calls.length,queueBefore);ok('mapping-without-candidate review remains inspectable without fetching raw bodies');
+selected('coverage-mode','verified');assert(text().includes('0 / 5 canonical projects')&&text().includes('No projects match this filter.'));assert.equal(calls.length,queueBefore);ok('binary coverage and exact review reason intersect locally');
+selected('coverage-mode','');selected('coverage-review-mode','NO_APPROVED_MAPPING');assert(text().includes('1 / 5 canonical projects'));assert.deepEqual(buttons().map(b=>b.textContent),['Project context']);ok('unmapped row has no invented approved source link');
+selected('coverage-review-mode','NODE_CHECK_GAP');assert(text().includes('Recorded nodes not verified in this check: 2'));const detachedReviewButton=buttons().find(b=>b.textContent==='Open approved sources');const staleFilter=control('coverage-review-mode');selected('coverage-review-mode','NO_APPROVED_MAPPING');const filterStaleBefore=calls.length,filterStaleView=text();await detachedReviewButton.onclick();assert.equal(calls.length,filterStaleBefore);assert.equal(text(),filterStaleView);ok('detached filtered-out source button cannot navigate in same generation');await run('projects',{});const staleBefore=calls.length,staleView=text();await detachedReviewButton.onclick();staleFilter.value='NO_APPROVED_MAPPING';staleFilter.onchange();assert.equal(calls.length,staleBefore);assert.equal(text(),staleView);ok('detached review navigation/filter cannot activate after scope navigation');
+drawQueue(qdata,'hi');assert(text().includes('प्रमाण समीक्षा कतार')&&text().includes('इस जाँच में मंज़ूर मैपिंग नहीं: 1'));selected('coverage-review-mode','MAPPED_CONVERSATION_GAP');assert(text().includes('1 / 5 कैनोनिकल प्रोजेक्ट'));ok('review queue bilingual labels and count filter');
+drawQueue(reviewData([queueRow('P00',0,1,1,0,0,0)]));assert(text().includes('Source coverage response not verified.')&&!text().includes('Evidence review queue'));assert.equal(buttons().length,0);ok('malformed count relation fails closed in actual queue panel');
+
+// R2: exercise real API -> run -> rememberCoverage -> queue/diagnostic with exact matching roster.
+function r2CoverageFixture(which){
+ const p=(pid,n,c,v,h)=>queueRow(pid,2,n,n,c,v,h);
+ if(which==='r2-coverage-invalid-row'){
+  const d=reviewData([p('P32',2,2,1,0),p('P31',2,2,2,2)]);
+  // Valid aggregate union alone; one individual impossible verified-node/conversation relation.
+  d.totals.source_conversations=2;d.totals.hash_verified_conversations=2;return d
+ }
+ if(which==='r2-coverage-invalid-union'){
+  const d=reviewData([p('P32',2,2,2,2),p('P31',2,2,2,2)]);
+  // Both individual sets fully verified, impossible aggregate different distinct unions.
+  d.totals.hash_verified_conversations=2;return d
+ }
+ if(which==='r2-coverage-invalid-subtle-union'){
+  const d=reviewData([p('P32',3,2,2,2),p('P31',3,2,2,2)]);
+  // All per-row distinct conversations verified; candidate and verified global unions must agree.
+  // c-h<=n-v alone would pass, so also check union gap <= sum local conversation gaps.
+  d.totals.hash_verified_conversations=3;return d
+ }
+ return reviewData([p('P32',2,2,2,2),p('P31',2,2,2,2)])
+}
+async function seedR2Coverage(){
+ owner=true;mode='r2-coverage-valid';vm.runInContext("active=true;lang='en'",ctx);await run('projects',{});await run('source_coverage',{});
+ assert(vm.runInContext("coverageCache!==null && Object.keys(coverageCache.rows).sort().join('|')==='P31|P32'",ctx));assert(text().includes('Evidence review queue'));
+}
+for(const bad of ['r2-coverage-invalid-row','r2-coverage-invalid-union','r2-coverage-invalid-subtle-union']){
+ await seedR2Coverage();const oldR2Source=buttons().find(b=>b.textContent==='Open approved sources');assert(oldR2Source);
+ mode=bad;await run('source_coverage',{});assert.equal(vm.runInContext('coverageCache===null',ctx),true);assert(text().includes('Source coverage response not verified.')&&!text().includes('Evidence review queue'));assert.equal(buttons().length,0);
+ const oldCalls=calls.length;await oldR2Source.onclick();assert.equal(calls.length,oldCalls);
+ ok('actual source_coverage invalidates matching roster cache and denies source navigation '+bad)
+}
+await seedR2Coverage();mode='r2-coverage-invalid-union';await run('audit',{});assert.equal(vm.runInContext('coverageCache===null',ctx),true);assert(text().includes('Response unavailable or not verified; status unknown.')&&!text().includes('Candidate nodes not verified in this check:')&&!text().includes('Evidence coverage and project mapping are distinct.'));assert(!buttons().some(b=>b.textContent==='Open approved sources'));assert(buttons().some(b=>b.textContent==='Recheck approved source coverage'));ok('audit invalid union has unknown counts and only a separate recheck');
+await seedR2Coverage();mode='r2-coverage-invalid-row';await run('decisions',{});assert.equal(vm.runInContext('coverageCache===null',ctx),true);assert(text().includes('Approved evidence coverage: unknown')&&!text().includes('Approved source hashes present'));ok('decision home cannot inherit invalid trusted coverage');
+await seedR2Coverage();mode='r2-coverage-http';await run('source_coverage',{});assert.equal(vm.runInContext('coverageCache===null',ctx),true);assert(!text().includes('Evidence review queue'));ok('HTTP failure clears prior matching roster coverage cache');
+
 console.log('TOTAL '+tests+' deterministic exact-app DOM contract checks; no actual browser/layout/host evidence');
