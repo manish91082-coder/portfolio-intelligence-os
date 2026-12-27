@@ -375,14 +375,17 @@ const revenueEngines=[
  ['scale','scaling','नियंत्रित स्केलिंग','Controlled scaling','सत्यापित चैनल को क्षमता/लागत अनुसार बढ़ाएँ; यह खुद कोई कमाई का अलग स्रोत नहीं।','Scale a verified channel within capacity/cost; not an independent revenue stream.','scaling economics']
 ];
 const qualification=[
- ['demand','माँग और वास्तविक खरीदार','Demand and actual buyer'],
- ['rights','स्वामित्व, लाइसेंस और प्लेटफॉर्म शर्तें','Rights, licensing and platform terms'],
- ['ai','AI/ऑटोमेशन की स्पष्ट पात्रता','Explicit AI/automation eligibility'],
- ['delivery','डिलीवरी, गुणवत्ता और ग्राहक स्वीकृति','Delivery, quality and customer acceptance'],
- ['payout','भारत में वैध भुगतान/पहचान/निकासी','Lawful India payout, identity and withdrawal'],
- ['economics','सकल आय, शुल्क, टैक्स/FX, लागत/मार्जिन','Gross receipts, fees, tax/FX, costs and margin'],
- ['capital','शुरुआती पूँजी, समय और आवर्ती लागत','Upfront capital, time and recurring cost']
+ ['demand','माँग और वास्तविक खरीदार','Demand and actual buyer','पहले वास्तविक भुगतानकर्ता, उसकी जरूरत, काम और लिखित स्वीकार्यता जाँचें।','First verify a genuine payer, actual demand, defined deliverable and written acceptance.'],
+ ['rights','स्वामित्व, लाइसेंस और प्लेटफॉर्म शर्तें','Rights, licensing and platform terms','उत्पाद/डेटा/स्रोत का अधिकार और अनुमत उपयोग जाँचें।','Verify asset/data/source rights and permitted use.'],
+ ['ai','AI/ऑटोमेशन की स्पष्ट पात्रता','Explicit AI/automation eligibility','प्लेटफॉर्म या ग्राहक की लागू AI और ऑटोमेशन शर्तें जाँचें।','Verify applicable platform or customer rules for AI and automation.'],
+ ['delivery','डिलीवरी, गुणवत्ता और ग्राहक स्वीकृति','Delivery, quality and customer acceptance','वास्तविक टेस्ट, कार्य परिणाम और ग्राहक स्वीकृति का प्रमाण जाँचें।','Verify actual test, deliverable and customer acceptance evidence.'],
+ ['payout','भारत में वैध भुगतान/पहचान/निकासी','Lawful India payout, identity and withdrawal','भारत में वैध पात्रता, निकासी और भुगतान की शर्तें जाँचें; यहाँ भुगतान नहीं।','Verify lawful India eligibility, withdrawal and payout terms; no payment here.'],
+ ['economics','सकल आय, शुल्क, टैक्स/FX, लागत/मार्जिन','Gross receipts, fees, tax/FX, costs and margin','वास्तविक शुल्क, डिलीवरी/आवर्ती लागत और अनुमानित बनाम वास्तविक नेट परिणाम अलग जाँचें।','Separate actual fees, delivery/recurring costs and estimated versus realized net outcomes.'],
+ ['capital','शुरुआती पूँजी, समय और आवर्ती लागत','Upfront capital, time and recurring cost','शुरुआती निवेश और आवर्ती समय/लागत की सीमा जाँचें; शून्य लागत मानकर न चलें।','Verify upfront capital and ongoing time/cost; do not assume zero cost.'],
+ ['settlement','वास्तव में मिला भुगतान और मिलान','Actually settled payment and reconciliation','स्वतंत्र इनवॉइस/रसीद, भुगतान निपटान और नेट लेजर मिलान जाँचें; दावा या डेमो प्रमाण नहीं।','Verify independent invoice/receipt, settlement and net ledger reconciliation; claims or demos are not proof.']
 ];
+const qualificationStates=['UNKNOWN','REVIEW','SELF_CHECKED','BLOCKED'];
+const newQualification=()=>({filter:'ALL',checks:Object.fromEntries(qualification.map(([k])=>[k,'UNKNOWN']))});
 const domainOps=new Set(['research','science','patents','economics','hybrid','decisions']);
 const domainTerms={research:['research','study','r&d','research and development','रिसर्च','अनुसंधान','शोध'],science:['science','scientific','health','ayurved','biology','physics','medical','विज्ञान','वैज्ञानिक','स्वास्थ्य','आयुर्वेद'],patents:['patent','invention','innovation','intellectual property','पेटेंट','आविष्कार','नवाचार'],economics:['economic','finance','revenue','business','trade','market','आर्थिक','अर्थ','वित्त','व्यापार','कमाई','रेवेन्यू'],hybrid:[],decisions:[],revenue_intelligence:['revenue','income','monetiz','business','commercial','earn','कमाई','रेवेन्यू','आय','व्यापार']};
 let revenueRoster=[],revenueState=null,coverageCache=null;
@@ -399,9 +402,9 @@ function topicView(op,clusters){
 }
 function revenueClear(){revenueRoster=[];revenueState=null;coverageCache=null;topicViewStates.clear()}
 function revenueRememberRows(items){
- if(!Array.isArray(items)||items.length>35||items.some(r=>!r||!sourceProject(r.project_id)||typeof r.name!=='string'||r.name.length>1000||['cluster','status','next_action','source_confidence','governance_note'].some(k=>r[k]!==undefined&&(typeof r[k]!=='string'||r[k].length>1000)))||new Set(items.map(r=>r.project_id)).size!==items.length){revenueRoster=[];coverageCache=null;topicViewStates.clear();return}
+ if(!Array.isArray(items)||items.length>35||items.some(r=>!r||!sourceProject(r.project_id)||typeof r.name!=='string'||r.name.length>1000||['cluster','status','next_action','source_confidence','governance_note'].some(k=>r[k]!==undefined&&(typeof r[k]!=='string'||r[k].length>1000)))||new Set(items.map(r=>r.project_id)).size!==items.length){revenueRoster=[];coverageCache=null;topicViewStates.clear();revenueState=null;return}
   const latest=items.map(r=>({id:r.project_id,label:(r.name||r.project_id).slice(0,240),cluster:r.cluster||'',status:r.status||'',next_action:r.next_action||'',source_confidence:r.source_confidence||'',governance_note:r.governance_note||''}));
- if(topicRosterKey()!==latest.map(r=>r.id).sort().join('|')){coverageCache=null;topicViewStates.clear()}
+ if(topicRosterKey()!==latest.map(r=>r.id).sort().join('|')){coverageCache=null;topicViewStates.clear();revenueState=null}
  revenueRoster=latest;
  return true
 }
@@ -422,7 +425,7 @@ function evidenceBadge(r,m,card){
  historicalFields(card,m,[['approved_mapping_pairs','दर्ज मंज़ूर मैपिंग जोड़े','Approved mapping pairs'],['hash_verified_project_nodes','हैश-जाँचे प्रोजेक्ट संदेश','Hash-verified project messages'],['stored_digest_project_nodes','दर्ज प्रमाण उम्मीदवार','Stored-digest candidates']]);
  card.append(node('p',m.approved_mapping_pairs===0?t('इस जाँच में मंज़ूर मैपिंग नहीं मिली; डेटा गायब या असंबद्ध होने का दावा नहीं।','No approved mapping in this check; not a claim of missing or unassigned data.'):m.hash_verified_project_nodes===0?t('मैपिंग दर्ज है; इस जाँच में हैश-जाँचा संदेश नहीं।','Mapping recorded; no hash-verified message in this check.'):t('मंज़ूर स्रोत और हैश मौजूद; तथ्य, वर्तमान निर्णय या निपटान का प्रमाण नहीं।','Approved source hashes present; not proof of facts, current decisions or settlement.')))
 }
-function projectOverview(root,op,g,{onSelect=null,initialState='UNKNOWN'}={}){
+function projectOverview(root,op,g,{onSelect=null,onCoverage=null,initialState='UNKNOWN'}={}){
  const current=()=>active&&generation===g;
  const section=node('article');section.append(node('h3',t('दर्ज प्रोजेक्ट और उनके प्रमाण','Recorded projects and their evidence')),node('p',t('सिर्फ अधिकृत रोस्टर से। नाम/वर्ग का शब्द मेल विषय का संकेत है, मंज़ूर प्रोजेक्ट असाइनमेंट नहीं।','Authorized roster only. A name/cluster word match is a topic hint, not an approved project assignment.')));
  const status=node('p');status.setAttribute('role','status');section.append(status);
@@ -458,7 +461,7 @@ function projectOverview(root,op,g,{onSelect=null,initialState='UNKNOWN'}={}){
   if((page+1)*pageSize<rows.length)pager.append(action(t('अगले प्रोजेक्ट कार्ड','Next project cards'),()=>{if(current()){page++;draw()}}));
  }
  const restart=()=>{if(current()){page=0;draw()}};q.oninput=restart;cluster.onchange=restart;match.onchange=restart;draw();
- const refresh=action(t('मंज़ूर कवरेज अभी जाँचें','Check approved coverage now'),async()=>{if(!current()||!revenueRoster.length)return;refresh.disabled=true;try{const d=await api({action:'read',operation:'source_coverage',args:{}});if(!current())return;lastState=rememberCoverage(d)}catch{if(!current())return;coverageCache=null;lastState='UNKNOWN'}finally{if(current()){refresh.disabled=false;draw()}}});
+ const refresh=action(t('मंज़ूर कवरेज अभी जाँचें','Check approved coverage now'),async()=>{if(!current()||!revenueRoster.length)return;refresh.disabled=true;try{const d=await api({action:'read',operation:'source_coverage',args:{}});if(!current())return;lastState=rememberCoverage(d)}catch{if(!current())return;coverageCache=null;lastState='UNKNOWN'}finally{if(current()){refresh.disabled=false;draw();if(onCoverage)onCoverage()}}});
  refresh.disabled=revenueRoster.length===0;section.append(refresh,action(t('सभी बातचीत का अलग इंडेक्स','Separate all-conversation index'),()=>{if(current())run('conversations',{offset:0})}));
 }
 async function domainHome(op,g){
@@ -466,7 +469,7 @@ async function domainHome(op,g){
  let state='UNKNOWN',data=null,cov=null;
  try{data=await api({action:'read',operation:'projects',args:{}})}catch{}
  if(!active||generation!==g)return;
- if(!data||!revenueRememberRows(data.items)){revenueRoster=[];coverageCache=null;topicViewStates.clear()}
+ if(!data||!revenueRememberRows(data.items)){revenueRoster=[];coverageCache=null;topicViewStates.clear();revenueState=null}
  if(revenueRoster.length)try{cov=await api({action:'read',operation:'source_coverage',args:{}})}catch{}
  if(!active||generation!==g)return;
  state=rememberCoverage(cov);
@@ -477,32 +480,52 @@ async function domainHome(op,g){
  $('status').textContent='';
 }
 function revenuePanel(g){
- if(!revenueState)revenueState={project:'',query:'',engine:'',filter:'all',qualFilter:'ALL',checks:Object.fromEntries(qualification.map(([k])=>[k,'UNKNOWN']))};
+ if(!revenueState)revenueState={project:'',query:'',engine:'',filter:'all',assessments:new Map()};
  const s=revenueState;if(!revenueHas(s.project))s.project='';
- const current=()=>active&&generation===g&&revenueState===s;
+ const current=()=>active&&generation===g&&revenueState===s;let updateSelected=()=>{};
  $('authority').textContent=t('केवल अनुसंधान और निजी स्रोत पठन। आय, भुगतान, तकनीकी सफलता या मौजूदा प्रोजेक्ट से स्वतः संबंध स्थापित नहीं।','Research and private source reading only. No established revenue, payout, technical success or automatic project association.');
  const evidence=node('article');evidence.append(node('h3',t('1. प्रमाण मानचित्र','1. Evidence map')),node('p',t('वर्तमान अधिकृत प्रोजेक्ट सूची से खुद चुनें। स्रोत खोज या संदर्भ अलग से खोलें; नए ऑफलाइन शोध इस ऐप से जुड़े मानना गलत है।','Choose from the current authorized project roster. Open source search or context explicitly; newer offline research is not established as connected to this app.')));
  const project=selectLabel(evidence,'revenue-project','प्रोजेक्ट चुनें','Choose project',[['',t('प्रोजेक्ट नहीं चुना','No project selected')],...revenueRoster.map(r=>[r.id,r.id+' · '+r.label])]);project.value=s.project;
  const query=inputLabel(evidence,'revenue-query','शब्द/विषय','Literal research topic');query.value=s.query;
  const notice=node('p');notice.setAttribute('role','status');evidence.append(notice);
  function pick(){if(!current())return false;if(!revenueHas(project.value)){notice.textContent=t('अधिकृत सूची से प्रोजेक्ट चुनें।','Choose a project from the authorized roster.');return false}s.project=project.value;return true}
- project.onchange=()=>{if(current())s.project=revenueHas(project.value)?project.value:''};query.oninput=()=>{if(current())s.query=query.value.slice(0,200)};
+ project.onchange=()=>{if(current()){s.project=revenueHas(project.value)?project.value:'';updateSelected()}};query.oninput=()=>{if(current())s.query=query.value.slice(0,200)};
  function getQuery(){const q=query.value.trim();if(!sourceId(q)){notice.textContent=t('पहले वैध शब्द या विषय लिखें।','Enter a valid literal topic first.');return null}s.query=q;return q}
  function open(op){if(!current())return;if(op!=='search'&&!pick())return;const q=op==='search'||op==='project_evidence_search'?getQuery():null;if((op==='search'||op==='project_evidence_search')&&!q)return;const a=op==='search'?{q}:op==='context'?{project_id:s.project}:op==='project_evidence_browse'?{project_id:s.project,offset:0}:{project_id:s.project,q,offset:0};return run(op,a,0,revenueMarker(op,a))}
  evidence.append(action(t('मंज़ूर प्रमाण खोजें','Search approved evidence'),()=>open('project_evidence_search')),action(t('मंज़ूर प्रमाण सूची','Browse approved evidence'),()=>open('project_evidence_browse')),action(t('प्रोजेक्ट संदर्भ खोलें','Open project context'),()=>open('context')),node('p',t('वैकल्पिक पूरे आर्काइव में शब्द खोज; परिणाम उम्मीदवार हैं, प्रोजेक्ट असाइनमेंट नहीं।','Optional archive-wide literal search: candidate results, not project assignments.')),action(t('पूरे आर्काइव में उम्मीदवार खोजें','Search archive candidates'),()=>open('search')));$('out').append(evidence);
- projectOverview($('out'),'revenue_intelligence',g,{onSelect:r=>{if(current()){s.project=r.id;project.value=r.id;notice.textContent=t('प्रोजेक्ट चुना; अगला स्रोत स्वयं खोलें।','Project selected; open a source explicitly.')}}});
- const matrix=node('article');matrix.append(node('h3',t('2. रेवेन्यू मॉडल मैट्रिक्स','2. Revenue engine matrix')),node('p',t('छह सामान्य डिज़ाइन श्रेणियाँ; इन्हें ऐतिहासिक निजी प्रोजेक्ट या चालू कमाई न मानें।','Six generic design categories; not historical private project assignments or active earnings.')));
+ const qualify=node('article');$('out').append(qualify);
+ projectOverview($('out'),'revenue_intelligence',g,{onSelect:r=>{if(current()){s.project=r.id;project.value=r.id;notice.textContent=t('प्रोजेक्ट चुना; अगला स्रोत स्वयं खोलें।','Project selected; open a source explicitly.');updateSelected()}},onCoverage:()=>updateSelected()});
+ const matrix=node('article');matrix.append(node('h3',t('3. रेवेन्यू मॉडल मैट्रिक्स','3. Revenue engine matrix')),node('p',t('छह सामान्य डिज़ाइन श्रेणियाँ; इन्हें ऐतिहासिक निजी प्रोजेक्ट या चालू कमाई न मानें।','Six generic design categories; not historical private project assignments or active earnings.')));
  const filter=selectLabel(matrix,'revenue-engine-filter','श्रेणी फिल्टर','Category filter',[['all',t('सभी मॉडल','All designs')],['nontrading',t('गैर-ट्रेडिंग मॉडल','Non-trading designs')],['scaling',t('केवल स्केलिंग ढाँचा','Scaling only')]]);filter.value=s.filter;const list=node('div');list.className='portfolio-cards';matrix.append(list);
  function draw(){list.replaceChildren();for(const [id,lane,hi,en,descHi,descEn,term] of revenueEngines){if(s.filter!=='all'&&lane!==s.filter)continue;const card=node('article'),detail=node('details');detail.open=s.engine===id;detail.ontoggle=()=>{if(current()&&detail.open)s.engine=id};detail.append(node('summary',t(hi,en)),node('p',t(descHi,descEn)),node('p',t('डिज़ाइन: सामान्य प्रस्ताव','Design: generic concept')),node('p',t('वास्तविक स्रोत दावा: समीक्षा नहीं','Actual source claim: not assessed')),node('p',t('तकनीकी प्रमाण: अज्ञात','Technical evidence: unknown')),node('p',t('बाहरी रूप से निपटी आय: अज्ञात','Externally settled revenue: unknown')));
  detail.append(action(t('इस मॉडल का विषय भरें','Use this model topic'),()=>{if(!current())return;s.engine=id;s.query=term;query.value=term;query.focus()}),action(t('चुने प्रोजेक्ट में प्रमाण खोजें','Search evidence in selected project'),()=>{if(!current())return;s.engine=id;s.query=term;query.value=term;return open('project_evidence_search')}));card.append(detail);list.append(card)}}
  filter.onchange=()=>{if(!current()||!['all','nontrading','scaling'].includes(filter.value))return;s.filter=filter.value;draw()};draw();
  matrix.append(node('h4',t('क्रिप्टो ट्रेडिंग: अलग शोध दायरा','Crypto trading: separate research scope')),node('p',t('मार्केट-ट्रेड रणनीति और निवेश को गैर-ट्रेडिंग क्रिप्टो पुरस्कार/बाउंटी/कार्य के साथ न मिलाएँ। यह पैनल कोई ट्रेड, वॉलेट, भुगतान या ऑर्डर नहीं करता।','Do not combine market-trading or investment strategies with non-trading crypto rewards, bounties or tasks. This panel performs no trade, wallet, payment or order.')));$('out').append(matrix);
- const qualify=node('article');qualify.append(node('h3',t('3. अवसर की पात्रता जाँच','3. Opportunity qualification')),node('p',t('सिर्फ इस सत्र का अपना मूल्यांकन: कोई दर्ज प्रोजेक्ट या सत्यापित उपलब्धि नहीं। हर बिंदु की शुरुआत अज्ञात।','Your session-only assessment, not a registered project or independently verified result. Every criterion starts unknown.')));
+ let triageRevision=0;
  const options=[['UNKNOWN',t('अज्ञात','Unknown')],['REVIEW',t('प्रमाण जाँचना है','Evidence to review')],['SELF_CHECKED',t('स्वयं जाँचा (स्वतंत्र सत्यापन नहीं)','Self-checked (not independently verified)')],['BLOCKED',t('बाधा मिली','Blocked')]];
- const checkSummary=node('p');checkSummary.setAttribute('role','status');const qualFilter=selectLabel(qualify,'revenue-check-filter','जाँच फिल्टर','Qualification filter',[['ALL',t('सभी बिंदु','All criteria')],['UNKNOWN',t('अज्ञात','Unknown')],['REVIEW',t('समीक्षा बाकी','Needs review')],['BLOCKED',t('बाधित','Blocked')],['SELF_CHECKED',t('स्वयं जाँचे','Self-checked')]]);qualFilter.value=s.qualFilter;const fields=node('div');fields.className='filter-tools';qualify.append(fields,checkSummary);
- function updateChecks(){const values=Object.values(s.checks);checkSummary.textContent=t('आपके चेक: ','Your checks: ')+values.filter(v=>v==='UNKNOWN').length+' '+t('अज्ञात','unknown')+' · '+values.filter(v=>v==='REVIEW').length+' '+t('समीक्षा','review')+' · '+values.filter(v=>v==='SELF_CHECKED').length+' '+t('स्वयं जाँचे','self-checked')+' · '+values.filter(v=>v==='BLOCKED').length+' '+t('बाधित','blocked')+' · '+t('बाहरी निपटान: अज्ञात।','External settlement: unknown.')}
- function drawChecks(){fields.replaceChildren();for(const [k,hi,en] of qualification){if(s.qualFilter!=='ALL'&&s.checks[k]!==s.qualFilter)continue;const el=selectLabel(fields,'revenue-check-'+k,hi,en,options);el.value=s.checks[k];el.onchange=()=>{if(current()&&options.some(x=>x[0]===el.value)){s.checks[k]=el.value;updateChecks();if(s.qualFilter!=='ALL')drawChecks()}}}if(!fields.children.length)fields.append(node('p',t('इस फिल्टर में कोई बिंदु नहीं।','No criteria in this filter.')))}
- qualFilter.onchange=()=>{if(current()&&['ALL',...options.map(x=>x[0])].includes(qualFilter.value)){s.qualFilter=qualFilter.value;drawChecks()}};drawChecks();updateChecks();qualify.append(action(t('अपनी जाँच रीसेट करें','Reset my checks'),()=>{if(!current())return;s.checks=Object.fromEntries(qualification.map(([k])=>[k,'UNKNOWN']));s.qualFilter='ALL';return run('revenue_intelligence',{})}),node('p',t('दावा, टेक्निकल डेमो, लाभ का अनुमान और वास्तव में मिला भुगतान अलग प्रमाण हैं। कोई निष्पादन, ऑटो-स्केलिंग, संपर्क या धन हस्तांतरण नहीं।','A claim, technical demo, profit estimate and actually settled payment require different evidence. No execution, auto-scaling, outreach or funds transfer.')));$('out').append(qualify);
+ function renderTriage(){
+  if(!current())return;
+  const rev=++triageRevision;qualify.replaceChildren();qualify.append(node('h3',t('2. चुने प्रोजेक्ट की अवसर जाँच','2. Selected project opportunity triage')),node('p',t('हर प्रोजेक्ट का अपना इस सत्र का मूल्यांकन है। इसे निजी स्रोत, मंज़ूरी या सत्यापित उपलब्धि न मानें।','Each project has a separate session-only assessment. It is not a private source record, approval or independently verified result.')));
+  const p=s.project,r=revenueRoster.find(x=>x.id===p);
+  if(!r||!revenueHas(p)){qualify.append(node('p',t('पहले अधिकृत प्रोजेक्ट चुनें। कोई प्रोजेक्ट चुना नहीं; सभी जाँच अज्ञात।','Choose an authorized project first. No project selected; all checks unknown.')));return}
+  let a=s.assessments.get(p);if(!a){if(s.assessments.size>=35)return;a=newQualification();s.assessments.set(p,a)}
+  const valid=()=>current()&&rev===triageRevision&&s.project===p&&revenueHas(p)&&s.assessments.get(p)===a;
+  const info=node('div');info.className='revenue-triage-summary';info.append(node('h4',r.id+' · '+r.label));historicalFields(info,r,[['cluster','दर्ज वर्ग','Recorded cluster'],['status','दर्ज ऐतिहासिक स्थिति','Recorded historical status'],['next_action','दर्ज ऐतिहासिक अगला कदम','Recorded historical next action']]);evidenceBadge(r,coverageCache?.rows[p],info);
+  info.append(node('p',t('आय का स्वतंत्र प्रमाण: इस मॉड्यूल में स्थापित नहीं। भुगतानकर्ता, अधिकार और वास्तविक निपटान अज्ञात हैं; इसका मतलब शून्य आय नहीं।','Independent revenue proof: not established in this module. Payer, rights and actual settlement are unknown; this does not mean zero revenue.')));
+  info.append(action(t('चुने प्रोजेक्ट के मंज़ूर प्रमाण खोलें','Open selected project approved evidence'),()=>{if(valid())return open('project_evidence_browse')}),action(t('चुने प्रोजेक्ट का संदर्भ खोलें','Open selected project context'),()=>{if(valid())return open('context')}));qualify.append(info);
+  const checkSummary=node('p');checkSummary.setAttribute('role','status');const next=node('p');next.setAttribute('aria-live','polite');
+  const qualFilter=selectLabel(qualify,'revenue-check-filter','जाँच फिल्टर','Qualification filter',[['ALL',t('सभी बिंदु','All criteria')],['UNKNOWN',t('अज्ञात','Unknown')],['REVIEW',t('समीक्षा बाकी','Needs review')],['BLOCKED',t('बाधित','Blocked')],['SELF_CHECKED',t('स्वयं जाँचे','Self-checked')]]);qualFilter.value=a.filter;const fields=node('div');fields.className='topic-filters revenue-validation-fields';qualify.append(fields,checkSummary,next);
+  function updateChecks(){if(!valid())return;const values=Object.values(a.checks);checkSummary.textContent=t('इस प्रोजेक्ट में आपके चेक: ','Your checks for this project: ')+values.filter(v=>v==='UNKNOWN').length+' '+t('अज्ञात','unknown')+' · '+values.filter(v=>v==='REVIEW').length+' '+t('समीक्षा','review')+' · '+values.filter(v=>v==='SELF_CHECKED').length+' '+t('स्वयं जाँचे','self-checked')+' · '+values.filter(v=>v==='BLOCKED').length+' '+t('बाधित','blocked')+' · '+t('बाहरी निपटान: अज्ञात।','External settlement: unknown.');
+   const blocked=qualification.find(([k])=>a.checks[k]==='BLOCKED'),pending=qualification.find(([k])=>a.checks[k]!=='SELF_CHECKED'),gate=blocked||pending;
+   next.textContent=gate?(blocked?t('पहले रुकें और बाधा जाँचें: ','Stop and review this blocker first: '):t('अगली जाँच: ','Next validation: '))+t(gate[1],gate[2])+' · '+t(gate[3],gate[4]):t('आपके सभी चेक स्वयं जाँचे हैं। स्वतंत्र प्रमाण और वास्तविक निपटान अभी स्थापित नहीं; इसे तैयार या मंज़ूर न मानें।','All checks are self-assessed. Independent proof and actual settlement are not established; not a ready or approved opportunity.')
+  }
+  let drawRevision=0;
+  function drawChecks(){if(!valid())return;const draw=++drawRevision;fields.replaceChildren();for(const [k,hi,en,hiNext,enNext] of qualification){if(a.filter!=='ALL'&&a.checks[k]!==a.filter)continue;const field=node('div'),el=selectLabel(field,'revenue-check-'+k,hi,en,options);el.value=a.checks[k];field.append(node('small',t(hiNext,enNext)));fields.append(field);el.onchange=()=>{if(valid()&&draw===drawRevision&&qualificationStates.includes(el.value)){a.checks[k]=el.value;updateChecks();if(a.filter!=='ALL')drawChecks()}}}if(!fields.children.length)fields.append(node('p',t('इस फिल्टर में कोई बिंदु नहीं।','No criteria in this filter.')))}
+  qualFilter.onchange=()=>{if(valid()&&['ALL',...qualificationStates].includes(qualFilter.value)){a.filter=qualFilter.value;drawChecks()}};drawChecks();updateChecks();
+  qualify.append(action(t('इस प्रोजेक्ट की अपनी जाँच रीसेट करें','Reset my checks'),()=>{if(!valid())return;s.assessments.set(p,newQualification());renderTriage()}),node('p',t('दावा, टेक्निकल डेमो, लाभ अनुमान और वास्तव में मिला भुगतान अलग प्रमाण हैं। कोई निष्पादन, ऑटो-स्केलिंग, संपर्क या धन हस्तांतरण नहीं।','A claim, technical demo, profit estimate and actually settled payment require different evidence. No execution, auto-scaling, outreach or funds transfer.')));
+ }
+ updateSelected=renderTriage;renderTriage();
+
 }
 function revenueSources(d,op,args,b){
  const fail=()=>{$('out').append(node('p',t('चुने प्रोजेक्ट का प्रमाण उत्तर सत्यापित नहीं।','Selected project evidence response not verified.')));revenueBack(op,args,b)};
