@@ -86,12 +86,30 @@ function sourceBackButton(args,b){
 }
 function metadataBackButton(args,b){
  const a=b?.sourceArgs;
- if(b?.sourceReturn!==true||!a||!sourceProject(a.project_id)||!sourceId(a.conversation_id)||!sourceId(a.node_id)||a.conversation_id!==args.conversation_id||!sourceHash(b.sourceHash))return null;
- return action(t('उसी मंज़ूर मूल स्रोत पर लौटें','Back to same approved source'),()=>run('project_evidence',{project_id:a.project_id,conversation_id:a.conversation_id,node_id:a.node_id},0,{...b.originBack,expectedSourceHash:b.sourceHash}))
+ if(b?.sourceReturn!==true||!bodyArgs(a,true)||a.conversation_id!==args.conversation_id||!sourceHash(b.sourceHash)||(a.expected_body_sha256&&a.expected_body_sha256!==b.sourceHash))return null;
+ return action(t('उसी मंज़ूर मूल स्रोत पर लौटें','Back to same approved source'),()=>run('project_evidence',{...a},0,{...b.originBack,expectedSourceHash:b.sourceHash}))
 }
 // Archive navigation is a bounded, in-memory frame. Neither search query nor
 // source identity is placed in URL/storage. Each return repeats the exact read.
 const sameKeys=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+// One explicitly opened archived body; range indexes count Unicode code points.
+const bodyPageLimit=16000, bodyMax=1048576;
+function bodyArgs(a,project=false){
+ const keys=project?['project_id','conversation_id','node_id']:['conversation_id','node_id'];
+ return (sameKeys(a,keys)||sameKeys(a,[...keys,'body_offset','expected_body_sha256'])&&Number.isInteger(a.body_offset)&&a.body_offset>=0&&a.body_offset<bodyMax&&a.body_offset%bodyPageLimit===0&&sourceHash(a.expected_body_sha256))&&sourceId(a.conversation_id)&&sourceId(a.node_id)&&(!project||sourceProject(a.project_id))
+}
+function bodyRange(r,args){
+ const start=args.body_offset??0,end=r.body_end,total=r.body_total;
+ return r.body_unit==='UNICODE_CODEPOINT'&&r.body_page_limit===bodyPageLimit&&Number.isInteger(total)&&total>=0&&total<=bodyMax&&r.body_offset===start&&(!start||start<total)&&end===Math.min(total,start+bodyPageLimit)&&typeof r.body_text==='string'&&r.body_text.length<=32000&&Array.from(r.body_text).length===end-start&&r.truncated===(total>bodyPageLimit)&&r.body_next_offset===(end<total?end:null)&&r.body_previous_offset===(start?Math.max(0,start-bodyPageLimit):null)&&(!args.expected_body_sha256||r.body_sha256===args.expected_body_sha256)
+}
+function bodyControls(op,args,r,b){
+ const p=node('p',t('दर्ज संदेश का अंश: ','Stored message range: ')+(r.body_total?(r.body_offset+1)+'–'+r.body_end:'0')+' / '+r.body_total+' · '+t('Unicode अक्षर-कोड; मूल बातचीत की पूर्णता का प्रमाण नहीं।','Unicode code points; not proof of original conversation completeness.'));
+ p.setAttribute('role','status');const c=node('div');c.className='graph-actions';c.setAttribute('aria-label',t('संदेश सामग्री पेज','Message body pages'));
+ const page=offset=>run(op,{...args,body_offset:offset,expected_body_sha256:r.body_sha256},0,b);
+ if(r.body_previous_offset!==null){if(r.body_previous_offset!==0)c.append(action(t('पहला सामग्री पेज','First body page'),()=>page(0)));c.append(action(t('पिछला सामग्री पेज','Previous body page'),()=>page(r.body_previous_offset)))}
+ if(r.body_next_offset!==null)c.append(action(t('अगला सामग्री पेज','Next body page'),()=>page(r.body_next_offset)));
+ $('out').prepend(p,c)
+}
 const literalCursor=x=>sameKeys(x,['conversation_id','node_id'])&&sourceId(x.conversation_id)&&sourceId(x.node_id);
 const literalArgs=x=>(sameKeys(x,['q'])||sameKeys(x,['q','cursor'])&&literalCursor(x.cursor))&&sourceId(x.q);
 const conversationArgs=a=>(sameKeys(a,['conversation_id'])||sameKeys(a,['conversation_id','cursor'])&&literalCursor(a.cursor)&&a.cursor.conversation_id===a.conversation_id)&&sourceId(a.conversation_id);
@@ -102,7 +120,7 @@ function validArchiveFrame(f,depth=0){
  if(literalOps.has(f.op))return literalArgs(f.args)&&f.back?.literalReplay===true;
  if(f.op==='conversations')return sameKeys(f.args,['offset'])&&sourceOffset(f.args.offset)&&f.scannedBefore===0&&f.back===null;
  if(f.op==='conversation'||f.op==='evidence'){
-  const a=f.args,ok=f.op==='conversation'?conversationArgs(a):sameKeys(a,['conversation_id','node_id'])&&sourceId(a.node_id);
+  const a=f.args,ok=f.op==='conversation'?conversationArgs(a):bodyArgs(a);
   return ok&&sourceId(a.conversation_id)&&f.scannedBefore===0&&(f.back===null||validArchiveReturn(f.op,a,f.back,depth+1))
  }
  return false
@@ -159,10 +177,10 @@ function archiveConversation(d,args,b){
  $('out').prepend(info,explanation,controls)
 }
 function archiveEvidence(d,args,b){
- if(!d||Object.hasOwn(d,'project_id')||Object.hasOwn(d,'scope')||d.hash_verified!==true||d.conversation_id!==args.conversation_id||d.node_id!==args.node_id||!sourceHash(d.body_sha256)||typeof d.body_text!=='string'||d.body_text.length>32000||(b?.expectedSourceHash!==undefined&&d.body_sha256!==b.expectedSourceHash)){
+ if(!bodyArgs(args)||!d||Object.hasOwn(d,'project_id')||Object.hasOwn(d,'scope')||d.hash_verified!==true||d.conversation_id!==args.conversation_id||d.node_id!==args.node_id||!sourceHash(d.body_sha256)||!bodyRange(d,args)||(b?.expectedSourceHash!==undefined&&d.body_sha256!==b.expectedSourceHash)){
   $('out').append(node('p',t('मूल प्रमाण नहीं मिला या हैश सत्यापित नहीं।','Evidence not found or hash not verified.')));return
  }
- describe(d,null,archiveFrame('evidence',args,0,b))
+ describe(d,null,archiveFrame('evidence',args,0,b));bodyControls('evidence',args,d,b)
 }
 function appendContextReturn(op,args,b){
  const button=archiveBackButton(op,args,b)||(op==='project_evidence'?sourceBackButton(args,b):op==='attachment_page'||op==='increment_page'?metadataBackButton(args,b):null);
@@ -171,13 +189,13 @@ function appendContextReturn(op,args,b){
 function conversationMetadata(a,c,b=null,archive=null){if(!sourceId(c))return;const attach={conversation_id:c,after_sha:null},inc={conversation_id:c,after_message:null,after_version:null};a.append(action(t('बातचीत अटैचमेंट मेटाडेटा','Conversation attachment metadata'),()=>run('attachment_page',attach,0,b||archiveLink('attachment_page',attach,archive))));if(/^[0-9a-f-]{36}$/.test(c))a.append(action(t('बातचीत इन्क्रिमेंट मेटाडेटा','Conversation increment metadata'),()=>run('increment_page',inc,0,b||archiveLink('increment_page',inc,archive))))}
 function approvedSource(d,args,b){
  const deny=()=>{$('out').append(node('p',t('मूल स्रोत का उत्तर सत्यापित नहीं।','Original source response not verified.')))};
- if(!d||d.execution_authorized!==false)return deny();
+ if(!bodyArgs(args,true)||!d||d.execution_authorized!==false)return deny();
  if(d.status==='PROJECT_EVIDENCE_NOT_BOUND'&&(!d.evidence||Array.isArray(d.evidence)&&d.evidence.length===0)){$('out').append(node('p',t('मंज़ूर मूल स्रोत अभी जुड़ा नहीं है।','Approved original source is not connected.')));return}
  if(d.project_id!==args.project_id||!sourceHash(d.mapping_manifest_sha256))return deny();
  if(['NO_APPROVED_MATCH','SOURCE_HASH_OR_SIZE_UNVERIFIED'].includes(d.status)&&(!d.evidence||Array.isArray(d.evidence)&&d.evidence.length===0)){$('out').append(node('p',d.status==='NO_APPROVED_MATCH'?t('इस दायरे में मंज़ूर मूल स्रोत नहीं मिला।','No approved original source in this scope.'):t('मूल स्रोत का हैश या आकार सत्यापित नहीं।','Original source hash or size not verified.')));return}
  if(d.status!=='APPROVED_HISTORICAL_EVIDENCE'||!Array.isArray(d.evidence)||d.evidence.length!==1)return deny();
- const r=d.evidence[0];if(!r||r.scope!=='approved_project'||r.project_id!==args.project_id||r.conversation_id!==args.conversation_id||r.node_id!==args.node_id||r.hash_verified!==true||r.author_role!=='user'||!['APPROVED_PRIMARY','APPROVED_SECONDARY'].includes(r.decision_status)||!sourceHash(r.body_sha256)||typeof r.body_text!=='string'||r.body_text.length>32000||(b?.expectedSourceHash!==undefined&&b.expectedSourceHash!==r.body_sha256))return deny();
- describe(d,{sourceReturn:true,sourceArgs:{project_id:args.project_id,conversation_id:args.conversation_id,node_id:args.node_id},sourceHash:r.body_sha256,originBack:candidateOrigin(args,b)||graphOrigin(args,b)?b:null});
+ const r=d.evidence[0];if(!r||r.scope!=='approved_project'||r.project_id!==args.project_id||r.conversation_id!==args.conversation_id||r.node_id!==args.node_id||r.hash_verified!==true||r.author_role!=='user'||!['APPROVED_PRIMARY','APPROVED_SECONDARY'].includes(r.decision_status)||!sourceHash(r.body_sha256)||!bodyRange(r,args)||(b?.expectedSourceHash!==undefined&&b.expectedSourceHash!==r.body_sha256))return deny();
+ describe(d,{sourceReturn:true,sourceArgs:{...args},sourceHash:r.body_sha256,originBack:candidateOrigin(args,b)||graphOrigin(args,b)?b:null});bodyControls('project_evidence',args,r,b);
 }
 function coveragePanel(d){
  const bad=()=>{$('out').append(node('p',t('स्रोत कवरेज उत्तर सत्यापित नहीं।','Source coverage response not verified.')))};
@@ -286,7 +304,7 @@ function historicalExplorer(d,op,args,back=null){$('authority').textContent=d.au
  $('out').append(action(t('सारांश पर लौटें','Back to summary'),()=>run(attachment?'attachment_summary':'increment_summary',{})))
 }
 function readSummary(d){for(const [key,hi,en] of [['messages','आयातित संदेश','Imported messages'],['conversations','बातचीत','Conversations'],['projects','प्रोजेक्ट','Projects'],['import_batches','आयात बैच','Import batches']]){const a=node('article');a.append(node('h3',t(hi,en)),node('p',Number.isInteger(d[key])?d[key].toLocaleString():t('अज्ञात','Unknown')));$('out').append(a)}$('out').append(node('p',t('गिनती स्रोत की स्वतंत्र पूर्णता या बैकअप रिस्टोर का प्रमाण नहीं है।','Counts do not prove independent source reconciliation or backup restoration.')))}
-function describe(data,sourceContext=null,archive=null){$('out').replaceChildren();$('authority').textContent=data.authority||'';let items=data.items||data.evidence||(data.body_text!==undefined?[data]:[]);if(!items.length){$('out').append(node('p',data.status||t('इस जाँच में कोई रिकॉर्ड नहीं मिला।','No records in this response.')));return}for(const row of items){let a=node('article');a.append(node('h3',row.name||row.title||row.project_id||t('रिकॉर्ड','Record')));for(const key of ['project_id','cluster','status','next_action','governance_note','source_confidence','author_role','decision_status','ref_occurrences','body_sha256','decision_sha256','occurrence_sha256','source_pack_sha256','source_shard_sha256','excerpt','body_text'])if(row[key]!=null&&row[key]!==''){const l=node('p');if(['body_sha256','decision_sha256','occurrence_sha256','source_pack_sha256','source_shard_sha256','decision_status','ref_occurrences','author_role'].includes(key))l.append(node('strong',key.replaceAll('_',' ')+': '));l.append(document.createTextNode(String(row[key])));a.append(l)}if(row.hash_verified===true)a.append(node('p',t('स्रोत हैश मिला।','Stored source hash matched.')));if(row.truncated)a.append(node('p',t('सीमित अंश दिखाया गया।','Limited excerpt shown.')));if(row.project_id&&row.scope!=='approved_project'){let b=node('button',t('संदर्भ खोलें','Open context'));b.onclick=()=>{$('project').value=row.project_id;run('context',{project_id:row.project_id})};a.append(b);sourceNav(a,row.project_id)}if(sourceId(row.conversation_id)&&(!row.node_id||archive&&literalOps.has(archive.op))){const a2={conversation_id:row.conversation_id};let b=node('button',t('बातचीत खोलें','Open conversation'));b.onclick=()=>run('conversation',a2,0,archiveLink('conversation',a2,archive));a.append(b)}if(row.body_text!==undefined&&row.scope==='approved_project'&&row.project_id&&!sourceContext?.originBack)a.append(action(t('स्रोत सूची पर लौटें','Back to approved sources'),()=>run('project_evidence_browse',{project_id:row.project_id,offset:0})));if(row.conversation_id)conversationMetadata(a,row.conversation_id,sourceContext,archive);if(sourceId(row.conversation_id)&&sourceId(row.node_id)&&row.body_text===undefined&&(!archive||sourceHash(row.body_sha256))){const a2={conversation_id:row.conversation_id,node_id:row.node_id};let b=node('button',t('मूल प्रमाण देखें','Open evidence'));b.onclick=()=>row.scope==='approved_project'?run('project_evidence',{project_id:row.project_id,...a2}):run('evidence',a2,0,archiveLink('evidence',a2,archive,row.body_sha256));a.append(b)}$('out').append(a)}}
+function describe(data,sourceContext=null,archive=null){$('out').replaceChildren();$('authority').textContent=data.authority||'';let items=data.items||data.evidence||(data.body_text!==undefined?[data]:[]);if(!items.length){$('out').append(node('p',data.status||t('इस जाँच में कोई रिकॉर्ड नहीं मिला।','No records in this response.')));return}for(const row of items){let a=node('article');a.append(node('h3',row.name||row.title||row.project_id||t('रिकॉर्ड','Record')));for(const key of ['project_id','cluster','status','next_action','governance_note','source_confidence','author_role','decision_status','ref_occurrences','body_sha256','decision_sha256','occurrence_sha256','source_pack_sha256','source_shard_sha256','excerpt','body_text'])if(row[key]!=null&&row[key]!==''){const l=node('p');if(['body_sha256','decision_sha256','occurrence_sha256','source_pack_sha256','source_shard_sha256','decision_status','ref_occurrences','author_role'].includes(key))l.append(node('strong',key.replaceAll('_',' ')+': '));l.append(document.createTextNode(String(row[key])));a.append(l)}if(row.hash_verified===true)a.append(node('p',t('स्रोत हैश मिला।','Stored source hash matched.')));if(row.truncated&&row.body_unit!=='UNICODE_CODEPOINT')a.append(node('p',t('सीमित अंश दिखाया गया।','Limited excerpt shown.')));if(row.project_id&&row.scope!=='approved_project'){let b=node('button',t('संदर्भ खोलें','Open context'));b.onclick=()=>{$('project').value=row.project_id;run('context',{project_id:row.project_id})};a.append(b);sourceNav(a,row.project_id)}if(sourceId(row.conversation_id)&&(!row.node_id||archive&&literalOps.has(archive.op))){const a2={conversation_id:row.conversation_id};let b=node('button',t('बातचीत खोलें','Open conversation'));b.onclick=()=>run('conversation',a2,0,archiveLink('conversation',a2,archive));a.append(b)}if(row.body_text!==undefined&&row.scope==='approved_project'&&row.project_id&&!sourceContext?.originBack)a.append(action(t('स्रोत सूची पर लौटें','Back to approved sources'),()=>run('project_evidence_browse',{project_id:row.project_id,offset:0})));if(row.conversation_id)conversationMetadata(a,row.conversation_id,sourceContext,archive);if(sourceId(row.conversation_id)&&sourceId(row.node_id)&&row.body_text===undefined&&(!archive||sourceHash(row.body_sha256))){const a2={conversation_id:row.conversation_id,node_id:row.node_id};let b=node('button',t('मूल प्रमाण देखें','Open evidence'));b.onclick=()=>row.scope==='approved_project'?run('project_evidence',{project_id:row.project_id,...a2}):run('evidence',a2,0,archiveLink('evidence',a2,archive,row.body_sha256));a.append(b)}$('out').append(a)}}
 async function run(op,args={},scannedBefore=0,graphBack=null){if(!active)return;lastRead={op,args,scannedBefore,graphBack};const g=++generation;$('status').textContent=t('जाँच जारी…','Loading…');$('out').replaceChildren();$('authority').textContent='';panel(op);try{const actualOp=op==='graph'?'project_evidence_browse':op==='documents'?'attachment_summary':['audit','recovery'].includes(op)?'summary':op;const actualArgs=op==='graph'?{project_id:args.project_id,offset:args.offset||0}:args;let d=await api({action:'read',operation:actualOp,args:actualArgs});if(g!==generation||!active)return;
  let coverage=scannedBefore,shownArgs=args;
  if(literalOps.has(op)){

@@ -107,4 +107,24 @@ def main():
  assert literal('common')['has_more']
  print('PASS native case-insensitive literal Hindi/English, literal wildcard, exact 30th cursor no loss or duplicates, rare/no-match status')
  print('PASS native project evidence: distinct approved nodes vs occurrences, explicit hash-verified reveal, no crypto-to-ERP fallback, rejected/review/unmapped/foreign/role/hash/manifest denials, raw tables/write denied, default unbound')
+ # Synthetic body growth only after all earlier independent fixture assertions.
+ body='अ😀é'*9001;digest=sha(body)
+ with connect() as c:
+  c.execute('UPDATE p34.messages SET body_text=%s,body_sha256=%s WHERE conversation_id=%s AND node_id=%s',(body,digest,'erp','n1'))
+  c.execute('UPDATE p34_project_evidence.source_refs SET body_sha256=%s WHERE conversation_id=%s AND node_id=%s',(digest,'erp','n1'))
+ for op in ('evidence','project_evidence'):
+  args={'conversation_id':'erp','node_id':'n1',**({'project_id':'P01'} if op=='project_evidence' else {})}
+  result=[]
+  for offset in (0,16000,32000):
+   d=p.read(op,{**args,**({'body_offset':offset,'expected_body_sha256':digest} if offset else {})})
+   r=d['evidence'][0] if op=='project_evidence' else d
+   assert r['body_offset']==offset and r['body_total']==len(body) and r['hash_verified']
+   result.append(r['body_text'])
+  assert ''.join(result)==body
+  for a in ({**args,'body_offset':1,'expected_body_sha256':digest},{**args,'body_offset':16000,'expected_body_sha256':'f'*64}):
+   try:p.read(op,a)
+   except Closed:pass
+   else:raise AssertionError('invalid body range/hash accepted')
+ assert p.read('project_evidence',{'project_id':'P02','conversation_id':'erp','node_id':'n1','body_offset':16000,'expected_body_sha256':digest})['status']=='NO_APPROVED_MATCH'
+ print('PASS native same-record Unicode body windows and approved project scope, exact hash and offset denial')
 if __name__=='__main__':main()

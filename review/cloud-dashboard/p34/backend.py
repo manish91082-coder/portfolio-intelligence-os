@@ -2,6 +2,7 @@
 import hashlib,re
 class Closed(Exception): pass
 from .project_evidence import project_read,HASH
+from .body_page import check as body_check,window as body_window
 from .conversation_page import validate as conversation_args,read as conversation_read
 from .source_coverage import read as coverage_read
 from .capture_status import unavailable as capture_status_unbound
@@ -23,7 +24,8 @@ def check(op,args):
  elif op in REVIEW_OPS:review_validate(op,args,PROJECT)
  elif op in {'project_evidence_search','project_evidence_browse','project_evidence'}:
   keys=['project_id','q','offset'] if op=='project_evidence_search' else ['project_id','offset'] if op=='project_evidence_browse' else ['project_id','conversation_id','node_id']
-  if not exact(args,keys) or not isinstance(args['project_id'],str) or not PROJECT.fullmatch(args['project_id']):raise Closed()
+  if op=='project_evidence':body_check(args,keys)
+  if (op!='project_evidence' and not exact(args,keys)) or not isinstance(args['project_id'],str) or not PROJECT.fullmatch(args['project_id']):raise Closed()
   if op in {'project_evidence_search','project_evidence_browse'} and (type(args['offset']) is not int or not 0<=args['offset']<=100000):raise Closed()
   if op=='project_evidence_search' and not string(args['q'],200):raise Closed()
   if op=='project_evidence' and not all(string(args[k],200) for k in ('conversation_id','node_id')):raise Closed()
@@ -33,7 +35,8 @@ def check(op,args):
   if not (exact(args,['q']) or exact(args,['q','cursor'])) or not string(args['q'],200):raise Closed()
   if 'cursor' in args and (not exact(args['cursor'],['conversation_id','node_id']) or not all(string(v,200) for v in args['cursor'].values())):raise Closed()
  elif op=='evidence':
-  if not exact(args,['conversation_id','node_id']) or not all(string(v,200) for v in args.values()):raise Closed()
+  body_check(args,['conversation_id','node_id'])
+  if not all(string(args[k],200) for k in ('conversation_id','node_id')):raise Closed()
  elif op=='conversation':conversation_args(args)
  elif op=='conversations':
   if not exact(args,['offset']) or type(args['offset']) is not int or not 0<=args['offset']<=100000:raise Closed()
@@ -63,7 +66,7 @@ class Portfolio:
   check(op,args)
   with self.connect() as conn:
    with conn.cursor() as cur:
-    cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY" if op in ('overlay_workstreams','source_associations') else "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY" if (op in REVIEW_OPS and self.expected_review_projection_sha is not None) or op in EXPLORER_OPS or op in ('source_coverage','conversation') else "SET TRANSACTION READ ONLY")
+    cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY" if op in ('overlay_workstreams','source_associations') else "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY" if (op in REVIEW_OPS and self.expected_review_projection_sha is not None) or op in EXPLORER_OPS or op in ('source_coverage','conversation','evidence','project_evidence') else "SET TRANSACTION READ ONLY")
     cur.execute("SET LOCAL statement_timeout='3000ms'")
     if op in ('overlay_workstreams','source_associations'):
      cur.execute("SET LOCAL idle_in_transaction_session_timeout='3000ms'")
@@ -98,11 +101,12 @@ class Portfolio:
     if op=='evidence':
      found=rows("SELECT n.conversation_id,n.node_id,n.author_role,CASE WHEN octet_length(n.body_text)<=1048576 THEN n.body_text ELSE NULL END AS body_text,n.body_sha256,coalesce(c.title,'') FROM p34.messages n JOIN p34.conversations c USING(conversation_id) WHERE n.conversation_id=%s AND n.node_id=%s LIMIT 1",(args['conversation_id'],args['node_id']))
      if not found:return {'status':'NOT_FOUND'}
+     if len(found)!=1 or tuple(found[0][:2])!=(args['conversation_id'],args['node_id']):raise Closed()
      r=found[0];
      if r[3] is None:return {'status':'RECORD_TOO_LARGE_OR_MISSING','hash_verified':False}
      body=r[3];valid=hashlib.sha256(body.encode()).hexdigest()==r[4]
      if not valid:return {'status':'HASH_MISMATCH','hash_verified':False}
-     return {'conversation_id':r[0],'node_id':r[1],'author_role':r[2],'body_sha256':r[4],'title':r[5][:240],'body_text':body[:16000],'truncated':len(body)>16000,'hash_verified':True,'authority':'Source hash matched stored record; not evidence of factual accuracy'}
+     return {'conversation_id':r[0],'node_id':r[1],'author_role':r[2],'body_sha256':r[4],'title':r[5][:240],**body_window(body,r[4],args),'hash_verified':True,'authority':'Source hash matched stored record; not evidence of factual accuracy'}
     if op in {'agents','automation','resources','documents','audit','recovery'}:
      return {'status':'NOT_VERIFIED','execution_authorized':False,'authority':'Private inventory/telemetry/recovery integration not yet bound to cloud adapter; no action available'}
     raise Closed()

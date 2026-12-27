@@ -31,6 +31,11 @@ class TestApp(unittest.TestCase):
   r=self.req(a,{'action':'read','operation':'summary','args':{}},C);self.assertEqual(json.loads(r[2])['messages'],2)
   self.assertEqual(self.req(a,{'action':'logout'},C)[0],200);self.assertEqual(self.req(a,c=C,path='/app.js')[0],401)
   self.assertEqual(self.req(a,{'action':'read','operation':'summary','args':{}},C)[0],401)
+ def test_owner_same_body_page_after_login_and_revocation(self):
+  a,f,d,_=self.fixtures();self.assertEqual(self.req(a,{'action':'signin-code-send','email':E})[0],200);self.assertEqual(self.req(a,{'action':'signin-code-confirm','email':E,'otp':'987654'})[0],200)
+  d.body='अ😀'*17000;digest=hashlib.sha256(d.body.encode()).hexdigest();args={'conversation_id':'c','node_id':'n','body_offset':16000,'expected_body_sha256':digest};req={'action':'read','operation':'evidence','args':args}
+  self.assertEqual(json.loads(self.req(a,req,C)[2])['body_text'],d.body[16000:32000]);self.assertEqual(self.req(a,req)[0],401)
+  self.assertEqual(self.req(a,{**req,'args':{**args,'expected_body_sha256':'f'*64}},C)[0],503);self.assertEqual(self.req(a,{'action':'logout'},C)[0],200);self.assertEqual(self.req(a,req,C)[0],401)
  def test_generic_send_and_rate_and_no_signup_reset(self):
   a,f,d,clock=self.fixtures()
   r=self.req(a,{'action':'signin-code-send','email':'foreign@example.test'});self.assertEqual(r[0],200);self.assertFalse(f.calls)
