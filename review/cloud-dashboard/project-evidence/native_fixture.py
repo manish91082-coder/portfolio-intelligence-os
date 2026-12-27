@@ -42,6 +42,7 @@ def data():
   node('zz-window','000','हिंदी दुर्लभ %_ literal')
   for i in range(1,36):node('zz-window',f'{i:03d}','हिंदी common literal')
   node('zz-window','036','English rare token')
+  for i in range(205):node('long-archive',f'n{i:03d}','Synthetic stored message')
   c.execute('CREATE ROLE p34_dashboard_reader NOLOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS')
   c.execute('GRANT USAGE ON SCHEMA p34,p34_project_evidence TO p34_dashboard_reader')
   c.execute('GRANT SELECT ON p34.messages,p34.conversations,p34.project_registry,p34.import_receipts,p34.runtime_identity,p34_project_evidence.manifest,p34_project_evidence.approved_nodes,p34_project_evidence.approved_mapping_counts TO p34_dashboard_reader')
@@ -52,6 +53,16 @@ def main():
  assert opts['sslmode']=='verify-full' and opts['channel_binding']=='require' and opts['sslrootcert']=='system'
  print('PASS libpq version and TLS parameters parsed without network',psycopg.pq.version())
  data();p=Portfolio(reader,S,12,P,M)
+ first=p.read('conversation',{'conversation_id':'long-archive'});assert first['stored_nodes']==205 and first['page_nodes']==100 and first['position_end']==100
+ two=p.read('conversation',{'conversation_id':'long-archive','cursor':first['next_cursor']});assert two['position_start']==101 and two['position_end']==200 and two['previous_cursor'] is None
+ three=p.read('conversation',{'conversation_id':'long-archive','cursor':two['next_cursor']});assert three['page_nodes']==5 and not three['has_more'] and three['previous_cursor']==first['next_cursor']
+ assert p.read('conversation',{'conversation_id':'long-archive','cursor':three['previous_cursor']})==two
+ assert [x['node_id'] for page in (first,two,three) for x in page['evidence']]==[f'n{i:03d}' for i in range(205)]
+ for wrong in ({'conversation_id':'erp','node_id':'n1'},{'conversation_id':'long-archive','node_id':'missing'}):
+  try:p.read('conversation',{'conversation_id':'long-archive','cursor':wrong})
+  except Closed:pass
+  else:raise AssertionError('foreign/missing conversation cursor admitted')
+ print('PASS native bounded 205-node same-conversation keyset windows, previous cursor, exact coverage and foreign/missing denial')
  def search(project,q,offset=0):return p.read('project_evidence_search',{'project_id':project,'q':q,'offset':offset})
  def reveal(project,conv,n='n1'):return p.read('project_evidence',{'project_id':project,'conversation_id':conv,'node_id':n})
  coverage=p.read('source_coverage',{});z=coverage['totals'];assert z['canonical_projects']==3 and z['approved_mapping_pairs']==7,z

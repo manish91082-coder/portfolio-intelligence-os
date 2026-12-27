@@ -2,6 +2,7 @@
 import hashlib,re
 class Closed(Exception): pass
 from .project_evidence import project_read,HASH
+from .conversation_page import validate as conversation_args,read as conversation_read
 from .source_coverage import read as coverage_read
 from .capture_status import unavailable as capture_status_unbound
 from .source_association import validate_pins as assoc_pins,validate_args as assoc_args,read as assoc_read
@@ -33,8 +34,7 @@ def check(op,args):
   if 'cursor' in args and (not exact(args['cursor'],['conversation_id','node_id']) or not all(string(v,200) for v in args['cursor'].values())):raise Closed()
  elif op=='evidence':
   if not exact(args,['conversation_id','node_id']) or not all(string(v,200) for v in args.values()):raise Closed()
- elif op=='conversation':
-  if not exact(args,['conversation_id']) or not string(args['conversation_id'],200):raise Closed()
+ elif op=='conversation':conversation_args(args)
  elif op=='conversations':
   if not exact(args,['offset']) or type(args['offset']) is not int or not 0<=args['offset']<=100000:raise Closed()
  elif args:raise Closed()
@@ -63,7 +63,7 @@ class Portfolio:
   check(op,args)
   with self.connect() as conn:
    with conn.cursor() as cur:
-    cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY" if op in ('overlay_workstreams','source_associations') else "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY" if (op in REVIEW_OPS and self.expected_review_projection_sha is not None) or op in EXPLORER_OPS or op=='source_coverage' else "SET TRANSACTION READ ONLY")
+    cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ ONLY" if op in ('overlay_workstreams','source_associations') else "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY" if (op in REVIEW_OPS and self.expected_review_projection_sha is not None) or op in EXPLORER_OPS or op in ('source_coverage','conversation') else "SET TRANSACTION READ ONLY")
     cur.execute("SET LOCAL statement_timeout='3000ms'")
     if op in ('overlay_workstreams','source_associations'):
      cur.execute("SET LOCAL idle_in_transaction_session_timeout='3000ms'")
@@ -93,9 +93,7 @@ class Portfolio:
      return {'items':found,'authority':'Historical registry only; no live task, relationship or decision verification','graph_available':False,'execution_authorized':False}
     if op=='conversations':
      return {'items':[{'conversation_id':r[0],'title':r[1][:240]} for r in rows("SELECT conversation_id,coalesce(title,'') FROM p34.conversations ORDER BY updated_at DESC NULLS LAST,conversation_id LIMIT 50 OFFSET %s",(args['offset'],))],'offset':args['offset'],'limit':50,'authority':'Partial migrated conversation index'}
-    if op=='conversation':
-     found=rows("SELECT n.conversation_id,n.node_id,n.author_role,n.body_sha256,coalesce(c.title,''),left(coalesce(n.body_text,''),500) FROM p34.messages n JOIN p34.conversations c USING(conversation_id) WHERE n.conversation_id=%s ORDER BY n.node_id LIMIT 100",(args['conversation_id'],))
-     return {'evidence':[dict(zip(('conversation_id','node_id','author_role','body_sha256','title','excerpt'),r)) for r in found],'authority':'Up to 100 migrated message nodes, sorted by source node identifier; original chronological sequence not proven.'}
+    if op=='conversation':return conversation_read(rows,args)
     if op in SEARCH_OPS:return literal_page(rows,op,args)
     if op=='evidence':
      found=rows("SELECT n.conversation_id,n.node_id,n.author_role,CASE WHEN octet_length(n.body_text)<=1048576 THEN n.body_text ELSE NULL END AS body_text,n.body_sha256,coalesce(c.title,'') FROM p34.messages n JOIN p34.conversations c USING(conversation_id) WHERE n.conversation_id=%s AND n.node_id=%s LIMIT 1",(args['conversation_id'],args['node_id']))

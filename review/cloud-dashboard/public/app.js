@@ -94,13 +94,15 @@ function metadataBackButton(args,b){
 const sameKeys=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const literalCursor=x=>sameKeys(x,['conversation_id','node_id'])&&sourceId(x.conversation_id)&&sourceId(x.node_id);
 const literalArgs=x=>(sameKeys(x,['q'])||sameKeys(x,['q','cursor'])&&literalCursor(x.cursor))&&sourceId(x.q);
+const conversationArgs=a=>(sameKeys(a,['conversation_id'])||sameKeys(a,['conversation_id','cursor'])&&literalCursor(a.cursor)&&a.cursor.conversation_id===a.conversation_id)&&sourceId(a.conversation_id);
+const cursorSame=(a,b)=>a==null&&b==null||literalCursor(a)&&literalCursor(b)&&a.conversation_id===b.conversation_id&&a.node_id===b.node_id;
 const scanBefore=x=>Number.isSafeInteger(x)&&x>=0&&x<=1000000000;
 function validArchiveFrame(f,depth=0){
  if(!f||depth>3||!scanBefore(f.scannedBefore))return false;
  if(literalOps.has(f.op))return literalArgs(f.args)&&f.back?.literalReplay===true;
  if(f.op==='conversations')return sameKeys(f.args,['offset'])&&sourceOffset(f.args.offset)&&f.scannedBefore===0&&f.back===null;
  if(f.op==='conversation'||f.op==='evidence'){
-  const a=f.args,ok=f.op==='conversation'?sameKeys(a,['conversation_id']):sameKeys(a,['conversation_id','node_id'])&&sourceId(a.node_id);
+  const a=f.args,ok=f.op==='conversation'?conversationArgs(a):sameKeys(a,['conversation_id','node_id'])&&sourceId(a.node_id);
   return ok&&sourceId(a.conversation_id)&&f.scannedBefore===0&&(f.back===null||validArchiveReturn(f.op,a,f.back,depth+1))
  }
  return false
@@ -117,7 +119,7 @@ function archiveFrame(op,args,scannedBefore=0,back=null){
  let f=null;
  if(literalOps.has(op)&&literalArgs(args))f={op,args:{q:args.q,...(args.cursor?{cursor:{...args.cursor}}:{})},scannedBefore,back:{literalReplay:true}};
  else if(op==='conversations')f={op,args:{offset:args.offset},scannedBefore:0,back:null};
- else if(op==='conversation'||op==='evidence')f={op,args:{...args},scannedBefore:0,back:validArchiveReturn(op,args,back)?back:null};
+ else if(op==='conversation'||op==='evidence')f={op,args:{...args,...(op==='conversation'&&args.cursor?{cursor:{...args.cursor}}:{})},scannedBefore:0,back:validArchiveReturn(op,args,back)?back:null};
  return validArchiveFrame(f)?f:null
 }
 function archiveLink(op,args,parent,expectedSourceHash){
@@ -135,8 +137,26 @@ function literalWindow(d,args){
  return d&&d.execution_authorized===false&&Array.isArray(d.evidence)&&d.evidence.length<=30&&d.evidence.every(archiveExcerpt)&&Number.isInteger(d.scanned_nodes)&&d.evidence.length<=d.scanned_nodes&&d.scanned_nodes>=0&&d.scanned_nodes<=4096&&typeof d.has_more==='boolean'&&typeof d.end_of_archive==='boolean'&&d.end_of_archive!==d.has_more&&(!d.has_more?d.next_cursor==null:d.scanned_nodes>0&&literalCursor(d.next_cursor)&&(!args.cursor||args.cursor.conversation_id!==d.next_cursor.conversation_id||args.cursor.node_id!==d.next_cursor.node_id));
 }
 function archiveConversation(d,args,b){
- if(!Array.isArray(d?.evidence)||d.evidence.length>100||d.evidence.some(r=>!archiveExcerpt(r)||r.conversation_id!==args.conversation_id)){$('out').append(node('p',t('बातचीत उत्तर सत्यापित नहीं।','Conversation response not verified.')));return}
- describe(d,null,archiveFrame('conversation',args,0,b))
+ const deny=()=>{$('out').append(node('p',t('बातचीत उत्तर सत्यापित नहीं।','Conversation response not verified.')))};
+ const count=x=>Number.isSafeInteger(x)&&x>=0&&x<=1000000000;
+ if(!conversationArgs(args)||!d||d.conversation_id!==args.conversation_id||!cursorSame(d.cursor,args.cursor??null)||d.execution_authorized!==false||d.order!=='SOURCE_NODE_ID_NOT_CHRONOLOGY'||d.page_limit!==100||!Array.isArray(d.evidence)||d.evidence.length>100)return deny();
+ if(d.status==='CONVERSATION_NOT_FOUND'&&!args.cursor&&d.stored_nodes===null&&d.page_nodes===0&&d.position_start===null&&d.position_end===null&&!d.evidence.length&&d.has_more===false&&d.has_previous===false&&d.next_cursor===null&&d.previous_cursor===null){$('out').append(node('p',t('इस आर्काइव में बातचीत नहीं मिली।','Conversation not found in this archive.')));return}
+ const ids=new Set();
+ if(d.status!=='CONVERSATION_WINDOW'||!count(d.stored_nodes)||!Number.isInteger(d.page_nodes)||d.page_nodes!==d.evidence.length||d.page_nodes>d.stored_nodes||typeof d.has_more!=='boolean'||d.has_previous!==!!args.cursor||d.evidence.some(r=>!archiveExcerpt(r)||r.conversation_id!==args.conversation_id||r.node_id===args.cursor?.node_id||ids.has(r.node_id)||(ids.add(r.node_id),false)))return deny();
+ if(d.page_nodes){
+  if(!count(d.position_start)||!count(d.position_end)||d.position_start<1||d.position_end>d.stored_nodes||d.position_end-d.position_start+1!==d.page_nodes||(!args.cursor&&d.position_start!==1)||(args.cursor&&d.position_start<2)||d.has_more!==(d.position_end<d.stored_nodes))return deny()
+ }else if(d.position_start!==null||d.position_end!==null||d.has_more||(!args.cursor&&d.stored_nodes!==0))return deny();
+ if(d.has_more){if(d.page_nodes!==100||!literalCursor(d.next_cursor)||d.next_cursor.conversation_id!==args.conversation_id||d.next_cursor.node_id!==d.evidence[d.page_nodes-1].node_id)return deny()}else if(d.next_cursor!==null)return deny();
+ const before=d.page_nodes?d.position_start-1:(args.cursor?d.stored_nodes:0);if((before>100)!==(d.previous_cursor!==null))return deny();
+ if(d.previous_cursor!==null&&(!d.has_previous||!literalCursor(d.previous_cursor)||d.previous_cursor.conversation_id!==args.conversation_id||d.previous_cursor.node_id===args.cursor?.node_id||ids.has(d.previous_cursor.node_id)))return deny();
+ if(d.page_nodes)describe(d,null,archiveFrame('conversation',args,0,b));else $('authority').textContent=d.authority||'';
+ const info=node('p',t('आर्काइव में दर्ज संदेश नोड: ','Stored archive message nodes: ')+d.stored_nodes.toLocaleString()+' · '+(d.page_nodes?t('यह पेज: ','This page: ')+d.position_start.toLocaleString()+'–'+d.position_end.toLocaleString():t('इस पेज में कोई दर्ज नोड नहीं','No stored nodes on this page'))+' · '+(d.has_more?t('और दर्ज नोड उपलब्ध','More stored nodes available'):t('दर्ज क्रम की अंतिम विंडो','End of stored-order window')));
+ info.setAttribute('role','status');const explanation=node('p',t('क्रम स्रोत नोड आईडी का है, समय का नहीं। दर्ज नोड की गिनती मूल बातचीत की पूर्णता का प्रमाण नहीं।','Order is by source node ID, not chronology. Stored-node counts do not prove original conversation completeness.'));
+ const pageAt=c=>run('conversation',{conversation_id:args.conversation_id,...(c?{cursor:{...c}}:{})},0,b);
+ const controls=node('div');controls.className='graph-actions';controls.setAttribute('aria-label',t('संदेश पेज','Message pages'));
+ if(d.has_previous){if(d.previous_cursor!==null)controls.append(action(t('पहला संदेश पेज','First message page'),()=>pageAt(null)));controls.append(action(t('पिछला संदेश पेज','Previous message page'),()=>pageAt(d.previous_cursor)))}
+ if(d.has_more)controls.append(action(t('अगला संदेश पेज','Next message page'),()=>pageAt(d.next_cursor)));
+ $('out').prepend(info,explanation,controls)
 }
 function archiveEvidence(d,args,b){
  if(!d||Object.hasOwn(d,'project_id')||Object.hasOwn(d,'scope')||d.hash_verified!==true||d.conversation_id!==args.conversation_id||d.node_id!==args.node_id||!sourceHash(d.body_sha256)||typeof d.body_text!=='string'||d.body_text.length>32000||(b?.expectedSourceHash!==undefined&&d.body_sha256!==b.expectedSourceHash)){
