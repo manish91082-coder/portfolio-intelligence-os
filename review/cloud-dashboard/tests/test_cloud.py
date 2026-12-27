@@ -91,3 +91,26 @@ class Tests(unittest.TestCase):
  def test_no_execution_gates(self):
   f,db,p=self.setup();f.active=True;d=json.loads(self.req(f,p,{'action':'read','operation':'agents','args':{}},cookie=C)[2]);self.assertFalse(d['execution_authorized']);self.assertEqual(d['status'],'NOT_VERIFIED')
 if __name__=='__main__':unittest.main()
+
+class TimelineReadTests(unittest.TestCase):
+ def test_fixed_timeline_route_and_legacy_unchanged(self):
+  from p34.backend import check
+  from p34.project_evidence import project_read
+  good={'project_id':'P01','offset':0,'order':'conversation_updated_desc'}
+  check('project_evidence_browse',good)
+  for a in ({**good,'order':'other'},{**good,'order':None},{**good,'offset':1},{**good,'extra':True}):
+   with self.assertRaises(Closed):check('project_evidence_browse',a)
+  with self.assertRaises(Closed):check('project_evidence_search',{**good,'q':'x'})
+  h=hashlib.sha256(b'Fixture timeline').hexdigest(); stamp=datetime(2026,1,2,4,5,6,123456,tzinfo=timezone(timedelta(hours=5,minutes=30))); calls=[]
+  def rows(sql,params=()):
+   calls.append((sql,params))
+   if 'manifest WHERE' in sql:return [(H,H,SOURCE_PROJECT)]
+   if 'approved_mapping_counts' in sql:return [(1,)]
+   if 'count(*)' in sql:return [(1,1)]
+   r=('P01','synthetic-c','synthetic-n','user',h,'APPROVED_PRIMARY',H,H,H,H,1,'Fixture title','Fixture timeline')
+   return [r+(stamp,)] if 'c.updated_at' in sql else [r]
+  d=project_read(rows,'project_evidence_browse',good,H,H,SOURCE_PROJECT); self.assertEqual(d['order'],good['order']); self.assertEqual(d['evidence'][0]['conversation_updated_at'],'2026-01-01T22:35:06.123456Z'); self.assertNotIn('body_text',d['evidence'][0]); self.assertIn('c.updated_at DESC NULLS LAST,v.conversation_id,v.node_id',calls[-1][0]); self.assertEqual(calls[-1][1],('P01',20,0))
+  old=project_read(rows,'project_evidence_browse',{'project_id':'P01','offset':0},H,H,SOURCE_PROJECT); self.assertNotIn('order',old);self.assertNotIn('conversation_updated_at',old['evidence'][0]);self.assertNotIn('c.updated_at',calls[-1][0])
+  stamp=None;d=project_read(rows,'project_evidence_browse',good,H,H,SOURCE_PROJECT);self.assertIsNone(d['evidence'][0]['conversation_updated_at'])
+  stamp=datetime(2026,1,1)
+  with self.assertRaises(Closed):project_read(rows,'project_evidence_browse',good,H,H,SOURCE_PROJECT)

@@ -1,5 +1,6 @@
 """Inert, explicit project-scoped historical evidence reader. No routing or writes."""
 import hashlib,re
+from datetime import datetime,timezone
 from .body_page import window as body_window
 HASH=re.compile(r'[0-9a-f]{64}\Z')
 PAGE=20
@@ -36,15 +37,25 @@ def project_read(rows,op,args,expected_manifest,source,source_project):
    raise Closed()
   row=verified(found[0],True)
   return {**result,'status':'APPROVED_HISTORICAL_EVIDENCE','evidence':[row]} if row else {**result,'status':'SOURCE_HASH_OR_SIZE_UNVERIFIED','hash_verified':False}
- offset=args['offset']; browse=op=='project_evidence_browse'
+ offset=args['offset']; browse=op=='project_evidence_browse'; timeline=browse and args.get('order')=='conversation_updated_desc'
  match_sql=BASE if browse else SEARCH
  match_params=(project,) if browse else (project,args['q'],args['q'])
  counts=rows('SELECT approved_conversation_mappings FROM p34_project_evidence.approved_mapping_counts WHERE project_id=%s',(project,))
  approved=counts[0][0] if len(counts)==1 else 0
  total,refs=rows('SELECT count(*),coalesce(sum(v.ref_occurrences),0)::bigint'+match_sql,match_params)[0]
- found=rows(SELECT+match_sql+' ORDER BY v.conversation_id,v.node_id LIMIT %s OFFSET %s',(*match_params,PAGE,offset))
- items=[v for r in found if (v:=verified(r,False)) is not None]
- return {**result,'status':'APPROVED_HISTORICAL_MATCHES' if items else 'NO_APPROVED_MATCH',
+ order='c.updated_at DESC NULLS LAST,v.conversation_id,v.node_id' if timeline else 'v.conversation_id,v.node_id'
+ found=rows(SELECT+(', c.updated_at' if timeline else '')+match_sql+' ORDER BY '+order+' LIMIT %s OFFSET %s',(*match_params,PAGE,offset))
+ items=[]
+ for r in found:
+  if (v:=verified(r[:-1] if timeline else r,False)) is None:continue
+  if timeline:
+   stamp=r[-1]
+   if stamp is not None and (not isinstance(stamp,datetime) or stamp.utcoffset() is None):
+    from .backend import Closed
+    raise Closed()
+   v['conversation_updated_at']=stamp.astimezone(timezone.utc).isoformat(timespec='microseconds').replace('+00:00','Z') if stamp is not None else None
+  items.append(v)
+ return {**result,**({'order':'conversation_updated_desc'} if timeline else {}),'status':'APPROVED_HISTORICAL_MATCHES' if items else 'NO_APPROVED_MATCH',
   'evidence':items,'approved_conversation_mappings':int(approved),'stored_digest_match_candidates':int(total),
   'matching_source_ref_occurrences':int(refs),'page_verified_nodes':len(items),'page_unverified_omitted':len(found)-len(items),
   'offset':offset,'limit':PAGE,'has_more':offset+len(found)<total}
