@@ -24,7 +24,7 @@ def run(browser,width):
     state['ops'].append(op)
     if op=='summary':d={'messages':2,'target_messages':4,'conversations':1,'projects':1,'import_batches':1,'migration_verified_complete':False,'remaining_estimate':2,'count_target_reached':False,'counts_only':True,'count_scope':'CURRENT_READER_DB','independent_reconciliation':'NOT_BOUND_IN_RUNTIME','status':'PARTIAL_OR_COUNT_MISMATCH_RECONCILIATION_REQUIRED'}
     elif op in ('projects','context','decisions','tasks','graph'):
-     d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','cluster':'Knowledge','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only'}
+     d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','cluster':'Knowledge','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only','execution_authorized':False}
      if op=='projects':d['items'].append({'project_id':'P32','name':'Other synthetic','status':'REVIEW','cluster':'Commerce'})
     elif op=='source_coverage':
      assert b['args']=={}
@@ -33,6 +33,8 @@ def run(browser,width):
      else:
       k={'stored_digest_project_nodes':2,'reference_occurrences':3,'source_conversations':2,'hash_verified_project_nodes':1,'hash_verified_conversations':1}
       d={**base,'status':'SOURCE_COVERAGE_REVIEWED','mapping_manifest_sha256':'a'*64,'candidate_limit':500,'items':[{'project_id':'P99' if state['coverage_mode']=='foreign' else 'P34','approved_mapping_pairs':3,**k}],'totals':{'archive_conversations':5,'canonical_projects':1,'approved_mapping_pairs':3,'projects_with_hash_verified_sources':1,**k}}
+      if state['coverage_mode']=='home':
+       d['items'].append({'project_id':'P32','approved_mapping_pairs':0,**{key:0 for key in k}});d['totals']['canonical_projects']=2
     elif op=='source_associations':
      assert b['args']=={}
      base={'scope':'historical_source_association_review','review_state':'SOURCE_ASSOCIATION_REVIEW_ONLY','authority':'NONE','active':False,'allows_assignment':False,'execution_authorized':False,'after_candidate':None}
@@ -137,13 +139,17 @@ def run(browser,width):
  for b in page.locator('#modules button').all():
   op=b.get_attribute('data-op');count=len(state['ops']);b.click();page.wait_for_function("document.getElementById('status').textContent === ''");
   if op=='revenue_intelligence':assert len(state['ops'])==count;continue
+  if op in ('research','science','patents','economics','hybrid','decisions'):assert state['ops'][count:]==['projects','source_coverage'];continue
   assert ('project_evidence_browse' if op=='graph' else 'summary' if op in ('audit','recovery') else 'attachment_summary' if op=='documents' else op) in state['ops'][count:],op
+ state['coverage_mode']='home';before=len(state['ops']);page.locator('[data-op=research]').click();page.locator('#topic-match').wait_for();assert state['ops'][before:]==['projects','source_coverage'];assert 'Synthetic Project' in page.locator('#out').inner_text() and 'Other synthetic' in page.locator('#out').inner_text()
+ page.locator('#topic-match').select_option('unlinked');assert 'Other synthetic' in page.locator('#out').inner_text() and 'Synthetic Project' not in page.locator('#out').inner_text();page.locator('#topic-match').select_option('covered');assert 'Synthetic Project' in page.locator('#out').inner_text() and 'Other synthetic' not in page.locator('#out').inner_text()
+ page.locator('#topic-match').select_option('all');assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();page.get_by_text('Recorded projects and their evidence',exact=True).wait_for();page.locator('#language').click();page.get_by_text('दर्ज प्रोजेक्ट और उनके प्रमाण',exact=True).wait_for()
  before=len(state['ops']);page.locator('[data-op=revenue_intelligence]').click();page.locator('#revenue-project').wait_for();assert len(state['ops'])==before
  page.locator('#revenue-project').select_option('P34');page.locator('#revenue-query').fill('revenue-fixture');page.locator('#revenue-check-demand').select_option('SELF_CHECKED');page.get_by_role('button',name='मंज़ूर प्रमाण खोजें',exact=True).click();page.get_by_text('Synthetic revenue evidence',exact=True).wait_for();assert state['project_requests'][-1]==('project_evidence_search',{'project_id':'P34','q':'revenue-fixture','offset':0})
  page.get_by_role('button',name='अगला',exact=True).click();page.get_by_text('Synthetic revenue evidence',exact=True).wait_for();assert state['project_requests'][-1][1]['offset']==20
  page.get_by_role('button',name='मूल प्रमाण देखें',exact=True).click();page.get_by_text('Verified project-only evidence',exact=True).wait_for();page.get_by_role('button',name='उसी रेवेन्यू प्रमाण पेज पर लौटें',exact=True).click();page.get_by_text('Synthetic revenue evidence',exact=True).wait_for();page.get_by_role('button',name='रेवेन्यू इंटेलिजेंस पर लौटें',exact=True).click();page.locator('#revenue-project').wait_for();assert page.locator('#revenue-check-demand').input_value()=='SELF_CHECKED' and page.locator('#revenue-query').input_value()=='revenue-fixture'
  page.locator('#revenue-engine-filter').select_option('scaling');page.get_by_text('नियंत्रित स्केलिंग',exact=True).wait_for();assert page.get_by_text('बिज़नेस फैक्ट्री',exact=True).count()==0
- assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();page.get_by_text('Controlled scaling',exact=True).wait_for();page.locator('#language').click();page.get_by_text('नियंत्रित स्केलिंग',exact=True).wait_for()
+ assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();page.get_by_text('Controlled scaling',exact=True).wait_for();page.locator('#language').click();page.get_by_text('नियंत्रित स्केलिंग',exact=True).wait_for();state['coverage_mode']=None
  page.locator('[data-op=overlay_workstreams]').click();page.get_by_text('अलग इंडेक्स नहीं जुड़ा',exact=True).wait_for();assert not page.locator('#out button').count()
  state['overlay_mode']='bound';page.locator('[data-op=overlay_workstreams]').click();page.get_by_text('W-2 · Synthetic workstream 2',exact=True).wait_for()
  page.locator('#overlay-filter').fill('W-20');assert page.locator('.portfolio-cards article').count()==1
@@ -158,7 +164,7 @@ def run(browser,width):
  page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('स्रोत संबंध नहीं जुड़े',exact=True).wait_for()
  state['association_mode']='bound';page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('W-FIXTURE · अलग इंडेक्स कार्यक्षेत्र लक्ष्य',exact=True).wait_for();assert page.locator('#out button').count()==0
  state['association_mode']='foreign';page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('स्रोत संबंध उत्तर सत्यापित नहीं।',exact=True).wait_for();assert 'W-FOREIGN' not in page.locator('#out').inner_text();state['association_mode']=None
- page.locator('[data-op=decisions]').click();page.get_by_text('Recorded next action',exact=True).wait_for();assert page.locator('#panel-state').inner_text()=='ऐतिहासिक रिकॉर्ड'
+ page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक निर्णय समीक्षा',exact=True).first.click();page.get_by_text('Recorded next action',exact=True).wait_for();assert page.locator('#panel-state').inner_text()=='ऐतिहासिक रिकॉर्ड'
  state['candidate_paging']=True;page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('Synthetic historical decision candidate',exact=True).wait_for();page.get_by_role('button',name='अगला',exact=True).click();page.get_by_text('Synthetic historical decision candidate',exact=True).wait_for();assert state['candidate_requests'][-1][1]['offset']==20
  assert 'वर्तमान स्थिति अज्ञात' in page.locator('#out').inner_text()
  page.get_by_role('button',name='उम्मीदवार विवरण').click();page.get_by_text('उम्मीदवार आईडी:',exact=True).wait_for()
@@ -173,7 +179,7 @@ def run(browser,width):
  state['candidate_paging']=False;state['attachment_mode']=None;assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
  page.get_by_role('button',name='उम्मीदवार विवरण',exact=True).click();state['source_mode']='hash';page.get_by_role('button',name='मंज़ूर मूल स्रोत देखें').click();page.get_by_text('मूल स्रोत का उत्तर सत्यापित नहीं।',exact=True).wait_for();assert page.locator('#out').get_by_text('Verified project-only evidence').count()==0
  state['source_mode']=None;page.get_by_role('button',name='उसी समीक्षा उम्मीदवार पर लौटें',exact=True).click();page.get_by_text('उम्मीदवार आईडी:',exact=True).wait_for()
- page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_role('button',name='उम्मीदवार विवरण').wait_for()
+ page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक निर्णय समीक्षा',exact=True).first.click();page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_role('button',name='उम्मीदवार विवरण').wait_for()
  state['defer_candidate']=True;page.get_by_role('button',name='उम्मीदवार विवरण').click()
  for _ in range(100):
   if 'deferred_candidate' in state:break
@@ -183,7 +189,7 @@ def run(browser,width):
  pending,resp=state.pop('deferred_candidate');pending.fulfill(status=200,json=resp);page.wait_for_timeout(150);assert page.locator('#portfolio-filter').count()==1;assert 'Synthetic historical decision candidate' not in page.locator('#out').inner_text()
  page.locator('[data-op=tasks]').click();page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('निजी उम्मीदवार प्रोजेक्शन अभी अलग से मंज़ूर/कनेक्ट नहीं है।',exact=True).wait_for()
  assert page.locator('#out button').count()==0
- state['empty_candidate']=True;page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('इस प्रोजेक्ट और प्रकार में कोई ऐतिहासिक उम्मीदवार नहीं मिला।',exact=True).wait_for();state['empty_candidate']=False
+ state['empty_candidate']=True;page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक निर्णय समीक्षा',exact=True).first.click();page.get_by_role('button',name='ऐतिहासिक समीक्षा कतार',exact=True).click();page.get_by_text('इस प्रोजेक्ट और प्रकार में कोई ऐतिहासिक उम्मीदवार नहीं मिला।',exact=True).wait_for();state['empty_candidate']=False
  page.locator('[data-op=graph]').click();page.locator('.graph-branch button').first.wait_for();assert state['project_requests'][-1]==('project_evidence_browse',{'project_id':'P34','offset':0})
  assert page.locator('.graph-branch button').count()==2
  assert 'Foreign prohibited' not in page.locator('#out').inner_text() and 'Bad hash prohibited' not in page.locator('#out').inner_text()
@@ -242,7 +248,7 @@ def run(browser,width):
  state['body_paging']=True;page.locator('[data-op=conversations]').click();page.get_by_role('button',name='बातचीत खोलें').click();page.get_by_role('button',name='मूल प्रमाण देखें').click();page.get_by_role('button',name='अगला सामग्री पेज').click();page.get_by_role('button',name='पिछला सामग्री पेज').wait_for();assert state['body_requests'][-1][1]['body_offset']==16000 and '16001–32000' in page.locator('#out').inner_text()
  page.get_by_role('button',name='बातचीत अटैचमेंट मेटाडेटा').click();page.get_by_role('button',name='उसी मूल प्रमाण पर लौटें').click();page.get_by_role('button',name='पिछला सामग्री पेज').wait_for();assert state['body_requests'][-1][1]['expected_body_sha256']=='a'*64 and state['body_requests'][-1][1]['body_offset']==16000
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();assert page.locator('[data-op=projects]').inner_text()=='Portfolio';page.wait_for_function("document.getElementById('status').textContent === ''");page.locator('#logout').click();page.locator('#login').wait_for();assert page.locator('#out').inner_text()=='' and page.locator('#metrics').inner_text()==''
- assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 20 controls including Revenue research, explicit linked candidate/source/attachment return and OTP/reload, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
+ assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 20 controls including domain/decision project evidence and Revenue research, explicit linked candidate/source/attachment return and OTP/reload, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.getenv('P34_CHROMIUM_EXECUTABLE') or None,headless=True,args=['--no-sandbox','--disable-background-networking'])
  try:

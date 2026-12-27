@@ -7,3 +7,5 @@
 .candidate-card span{display:inline-block;color:#79520a;background:#fff1c8;border:1px solid #e9cf8e;border-radius:5px;padding:5px 8px;font-weight:650;font-size:14px}.candidate-card strong{color:var(--muted)}.candidate-card p{overflow-wrap:anywhere}.candidate-card button{white-space:normal;max-width:100%}
 
 .typed-edge{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center}.typed-edge strong{border:1px solid #c6d9df;border-radius:6px;background:#f1f7f8;padding:8px;overflow-wrap:anywhere}.typed-edge span{color:#135b68;font-size:12px;font-weight:bold;overflow-wrap:anywhere}.typed-edge-card p{overflow-wrap:anywhere}@media(max-width:480px){.typed-edge{grid-template-columns:1fr}.typed-edge span{padding-left:8px}}
+
+.topic-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}.topic-filters>div{min-width:0}.topic-filters label{overflow-wrap:anywhere}.topic-filters input,.topic-filters select{width:100%;min-width:0}@media(max-width:720px){.topic-filters{grid-template-columns:1fr;gap:4px}}
