@@ -389,7 +389,7 @@ const newQualification=()=>({filter:'ALL',checks:Object.fromEntries(qualificatio
 const domainOps=new Set(['research','science','patents','economics','hybrid','decisions']);
 const domainTerms={research:['research','study','r&d','research and development','रिसर्च','अनुसंधान','शोध'],science:['science','scientific','health','ayurved','biology','physics','medical','विज्ञान','वैज्ञानिक','स्वास्थ्य','आयुर्वेद'],patents:['patent','invention','innovation','intellectual property','पेटेंट','आविष्कार','नवाचार'],economics:['economic','finance','revenue','business','trade','market','आर्थिक','अर्थ','वित्त','व्यापार','कमाई','रेवेन्यू'],hybrid:[],decisions:[],revenue_intelligence:['revenue','income','monetiz','business','commercial','earn','कमाई','रेवेन्यू','आय','व्यापार']};
 let revenueRoster=[],revenueState=null,coverageCache=null;
-const topicViewStates=new Map();
+const topicViewStates=new Map(),comparisonViewStates=new Map();
 const topicModes=['all','label','covered','unlinked','unknown'];
 const topicHomeAllowed=op=>op==='revenue_intelligence'||domainOps.has(op);
 const topicRosterKey=()=>revenueRoster.map(r=>r.id).sort().join('|');
@@ -400,11 +400,11 @@ function topicView(op,clusters){
  if(!saved||saved.roster!==topicRosterKey()||!safeTopicQuery(saved.query)||typeof saved.cluster!=='string'||!topicModes.includes(saved.match)||!Number.isInteger(saved.page)||saved.page<0||saved.page>3)return fallback;
  return {query:saved.query,cluster:clusters.includes(saved.cluster)?saved.cluster:'',match:saved.match,page:clusters.includes(saved.cluster)||saved.cluster===''?saved.page:0}
 }
-function revenueClear(){revenueRoster=[];revenueState=null;coverageCache=null;topicViewStates.clear()}
+function revenueClear(){revenueRoster=[];revenueState=null;coverageCache=null;topicViewStates.clear();comparisonViewStates.clear()}
 function revenueRememberRows(items){
- if(!Array.isArray(items)||items.length>35||items.some(r=>!r||!sourceProject(r.project_id)||typeof r.name!=='string'||r.name.length>1000||['cluster','status','next_action','source_confidence','governance_note'].some(k=>r[k]!==undefined&&(typeof r[k]!=='string'||r[k].length>1000)))||new Set(items.map(r=>r.project_id)).size!==items.length){revenueRoster=[];coverageCache=null;topicViewStates.clear();revenueState=null;return}
+ if(!Array.isArray(items)||items.length>35||items.some(r=>!r||!sourceProject(r.project_id)||typeof r.name!=='string'||r.name.length>1000||['cluster','status','next_action','source_confidence','governance_note'].some(k=>r[k]!==undefined&&(typeof r[k]!=='string'||r[k].length>1000)))||new Set(items.map(r=>r.project_id)).size!==items.length){revenueRoster=[];coverageCache=null;topicViewStates.clear();comparisonViewStates.clear();revenueState=null;return}
   const latest=items.map(r=>({id:r.project_id,label:(r.name||r.project_id).slice(0,240),cluster:r.cluster||'',status:r.status||'',next_action:r.next_action||'',source_confidence:r.source_confidence||'',governance_note:r.governance_note||''}));
- if(topicRosterKey()!==latest.map(r=>r.id).sort().join('|')){coverageCache=null;topicViewStates.clear();revenueState=null}
+ if(topicRosterKey()!==latest.map(r=>r.id).sort().join('|')){coverageCache=null;topicViewStates.clear();comparisonViewStates.clear();revenueState=null}
  revenueRoster=latest;
  return true
 }
@@ -417,13 +417,56 @@ function rememberCoverage(d){
  const state=coverageState(d),ids=revenueRoster.map(r=>r.id).sort().join('|');
  if(state!=='REVIEWED'||d.items.map(r=>r.project_id).sort().join('|')!==ids){coverageCache=null;return state==='UNBOUND'?'UNBOUND':'UNKNOWN'}
  const rows=Object.fromEntries(d.items.map(r=>[r.project_id,{approved_mapping_pairs:r.approved_mapping_pairs,hash_verified_project_nodes:r.hash_verified_project_nodes,hash_verified_conversations:r.hash_verified_conversations,stored_digest_project_nodes:r.stored_digest_project_nodes,source_conversations:r.source_conversations,reference_occurrences:r.reference_occurrences}]));
- coverageCache={ids,rows};return 'REVIEWED'
+ coverageCache={ids,rows,mappingManifest:d.mapping_manifest_sha256};return 'REVIEWED'
 }
 function labelMatch(r,op){const v=(r.label+' '+r.cluster).toLocaleLowerCase();return (domainTerms[op]||[]).some(x=>v.includes(x))}
 function evidenceBadge(r,m,card){
  if(!m){card.append(node('p',t('मंज़ूर प्रमाण कवरेज: अज्ञात','Approved evidence coverage: unknown')));return}
  historicalFields(card,m,[['approved_mapping_pairs','दर्ज मंज़ूर मैपिंग जोड़े','Approved mapping pairs'],['hash_verified_project_nodes','हैश-जाँचे प्रोजेक्ट संदेश','Hash-verified project messages'],['stored_digest_project_nodes','दर्ज प्रमाण उम्मीदवार','Stored-digest candidates']]);
  card.append(node('p',m.approved_mapping_pairs===0?t('इस जाँच में मंज़ूर मैपिंग नहीं मिली; डेटा गायब या असंबद्ध होने का दावा नहीं।','No approved mapping in this check; not a claim of missing or unassigned data.'):m.hash_verified_project_nodes===0?t('मैपिंग दर्ज है; इस जाँच में हैश-जाँचा संदेश नहीं।','Mapping recorded; no hash-verified message in this check.'):t('मंज़ूर स्रोत और हैश मौजूद; तथ्य, वर्तमान निर्णय या निपटान का प्रमाण नहीं।','Approved source hashes present; not proof of facts, current decisions or settlement.')))
+}
+// Two-project evidence comparison: private, local, never a priority/novelty/revenue decision.
+function comparisonPanel(root,home,g){
+ const roster=topicRosterKey(),current=()=>active&&generation===g&&topicRosterKey()===roster&&['decisions','revenue_intelligence'].includes(home);
+ const saved=comparisonViewStates.get(home);const choice={a:'',b:''};
+ if(saved?.roster===roster&&revenueHas(saved.a))choice.a=saved.a;
+ if(saved?.roster===roster&&revenueHas(saved.b)&&saved.b!==choice.a)choice.b=saved.b;
+ const section=node('article');section.className='decision-comparison';section.append(node('h3',t('दो प्रोजेक्ट की निर्णय तुलना','Compare two projects for a decision')),node('p',t('दो अलग अधिकृत प्रोजेक्ट चुनें। दर्ज ऐतिहासिक स्थिति, अगला कदम और मंज़ूर स्रोत कवरेज साथ देखें। कोई रैंक, प्राथमिकता या लाइव निर्णय नहीं।','Choose two distinct authorized projects. Compare recorded historical status, next action and approved source coverage side by side. No ranking, priority or live decision.')));
+ const controls=node('div');controls.className='decision-compare-controls';
+ const options=[['',t('प्रोजेक्ट नहीं चुना','No project selected')],...revenueRoster.map(r=>[r.id,r.id+' · '+r.label])];
+ const left=node('div'),right=node('div');const a=selectLabel(left,'compare-a','पहला प्रोजेक्ट','First project',options),b=selectLabel(right,'compare-b','दूसरा प्रोजेक्ट','Second project',options);controls.append(left,right);a.value=choice.a;b.value=choice.b;
+ const notice=node('p');notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
+ const results=node('div');results.className='decision-compare-grid';section.append(controls,notice,results);root.append(section);
+ let revision=0;
+ function remember(){if(current()&&revenueRoster.length)comparisonViewStates.set(home,{roster,a:choice.a,b:choice.b})}
+ function draw(message=''){
+  if(!current())return;const turn=++revision;results.replaceChildren();
+  if(!revenueHas(choice.a)||!revenueHas(choice.b)||choice.a===choice.b){notice.textContent=message||t('तुलना के लिए दो अलग प्रोजेक्ट चुनें।','Select two distinct projects to compare.');return}
+  const cov=coverageCache?.ids===roster?coverageCache:null;
+  notice.textContent=message||t('दो अलग प्रोजेक्ट · केवल ऐतिहासिक रिकॉर्ड और स्रोत कवरेज।','Two distinct projects · historical records and source coverage only.');
+  if(cov)results.append(node('p',t('मंज़ूर मैपिंग मैनिफेस्ट हैश: ','Approved mapping manifest hash: ')+cov.mappingManifest+' · '+t('इस सत्र की अलग कवरेज जाँच; वर्तमान स्थिति या तथ्य का सत्यापन नहीं।','Separate coverage check in this session; not current status or factual validation.')));
+  else results.append(node('p',t('मंज़ूर प्रमाण कवरेज: अज्ञात। शून्य नहीं; अलग कवरेज जाँच नीचे उपलब्ध है।','Approved source coverage: unknown. Not zero; use the separate coverage check below.')));
+  const pair=node('div');pair.className='decision-compare-pair';results.append(pair);
+  for(const [slot,p] of [['a',choice.a],['b',choice.b]]){
+   const r=revenueRoster.find(x=>x.id===p);if(!r)continue;
+   const side=slot==='a'?t('पहला','First'):t('दूसरा','Second'),card=node('article');card.className='decision-compare-card';card.append(node('h4',side+' · '+r.id+' · '+r.label));
+   for(const [k,hi,en] of [['cluster','दर्ज वर्ग','Recorded cluster'],['status','दर्ज ऐतिहासिक स्थिति','Recorded historical status'],['next_action','दर्ज ऐतिहासिक अगला कदम','Recorded historical next action'],['source_confidence','दर्ज स्रोत भरोसा','Recorded source confidence'],['governance_note','दर्ज शासन टिप्पणी','Recorded governance note']]){
+    card.append(node('h4',t(hi,en)),node('p',r[k]||t('रिकॉर्ड में नहीं','Not recorded')))
+   }
+   const m=cov?.rows[p];evidenceBadge(r,m,card);
+   if(m)historicalFields(card,m,[['hash_verified_conversations','हैश-जाँची अलग बातचीत','Hash-verified distinct conversations'],['reference_occurrences','स्रोत संदर्भ बार','Source-reference occurrences']]);
+   card.append(node('p',t('वास्तविक वर्तमान स्थिति, अनुमोदन और मालिक की प्राथमिकता: अज्ञात।','Actual current status, approval and owner priority: unknown.')));
+   if(home==='revenue_intelligence')card.append(node('p',t('वास्तविक खरीदार, अधिकार, पात्रता, लागत और निपटान अज्ञात। दोनों की अलग जाँच करें।','Actual payer, rights, eligibility, cost and settlement unknown. Review independently for each.')));
+   const go=(op,extra={})=>{if(!current()||turn!==revision||choice[slot]!==p||!revenueHas(p)||!revenueHas(choice[slot==='a'?'b':'a']))return;const args={project_id:p,...extra};return run(op,args,0,revenueMarker(op,args,home))};
+   card.append(action(side+' · '+t('मंज़ूर स्रोत खोलें','Open approved sources'),()=>go('project_evidence_browse',{offset:0})),action(side+' · '+t('प्रोजेक्ट संदर्भ खोलें','Open project context'),()=>go('context')),action(side+' · '+t('स्रोत संबंध खोलें','Open source graph'),()=>go('graph',{offset:0})));
+   pair.append(card);
+  }
+  remember();
+ }
+ function change(slot,control,other){if(!current())return;const value=control.value;if(value&&!revenueHas(value)){choice[slot]='';control.value='';remember();draw(t('अधिकृत सूची से प्रोजेक्ट चुनें।','Choose a project from the authorized roster.'));return}if(value&&value===choice[other]){choice[slot]='';control.value='';remember();draw(t('एक ही प्रोजेक्ट दो बार नहीं चुन सकते।','The same project cannot be selected twice.'));return}choice[slot]=value;remember();draw()}
+ a.onchange=()=>change('a',a,'b');b.onchange=()=>change('b',b,'a');
+ section.append(action(t('तुलना साफ करें','Clear comparison'),()=>{if(!current())return;choice.a=choice.b='';a.value=b.value='';comparisonViewStates.delete(home);draw()}));
+ draw();return draw;
 }
 function projectOverview(root,op,g,{onSelect=null,onCoverage=null,initialState='UNKNOWN'}={}){
  const current=()=>active&&generation===g;
@@ -469,13 +512,14 @@ async function domainHome(op,g){
  let state='UNKNOWN',data=null,cov=null;
  try{data=await api({action:'read',operation:'projects',args:{}})}catch{}
  if(!active||generation!==g)return;
- if(!data||!revenueRememberRows(data.items)){revenueRoster=[];coverageCache=null;topicViewStates.clear();revenueState=null}
+ if(!data||!revenueRememberRows(data.items)){revenueRoster=[];coverageCache=null;topicViewStates.clear();comparisonViewStates.clear();revenueState=null}
  if(revenueRoster.length)try{cov=await api({action:'read',operation:'source_coverage',args:{}})}catch{}
  if(!active||generation!==g)return;
  state=rememberCoverage(cov);
  $('authority').textContent=t('दर्ज ऐतिहासिक प्रोजेक्ट और अलग मंज़ूर स्रोत जाँच। स्वतः विषय असाइनमेंट, तथ्य या वर्तमान परिणाम नहीं।','Historical project records and separate approved-source check. No automatic subject assignment, factual validation or current outcome.');
  if(op==='decisions')$('out').append(action(t('ऐतिहासिक स्रोत संबंध समीक्षा','Historical source association review'),()=>run('source_associations',{})));if(op==='hybrid')$('out').append(node('p',t('रूटिंग निर्णय नहीं लिया गया। वर्ग/नाम और मंज़ूर स्रोत देखें; ज़रूरत पर अलग खोज करें।','No routing decision is made. Inspect recorded clusters/names and approved sources; search separately if needed.')));
- projectOverview($('out'),op,g,{initialState:state});
+ const compareRefresh=op==='decisions'?comparisonPanel($('out'),op,g):null;
+ projectOverview($('out'),op,g,{initialState:state,onCoverage:compareRefresh});
  if(op!=='decisions'){const box=node('article'),q=inputLabel(box,'topic-literal-query','आर्काइव में वैकल्पिक शब्द खोज','Optional archive literal search');box.append(node('p',t('यह खोज सीधे आर्काइव में है; उम्मीदवार, प्रोजेक्ट असाइनमेंट नहीं।','Direct archive search; candidates, not project assignments.')),action(t('स्पष्ट शब्द खोज चलाएँ','Run explicit literal search'),()=>{if(active&&generation===g&&sourceId(q.value.trim())){const a={q:q.value.trim()};return run(op,a,0,revenueMarker(op,a,op))}}));$('out').append(box)}
  $('status').textContent='';
 }
@@ -494,7 +538,8 @@ function revenuePanel(g){
  function open(op){if(!current())return;if(op!=='search'&&!pick())return;const q=op==='search'||op==='project_evidence_search'?getQuery():null;if((op==='search'||op==='project_evidence_search')&&!q)return;const a=op==='search'?{q}:op==='context'?{project_id:s.project}:op==='project_evidence_browse'?{project_id:s.project,offset:0}:{project_id:s.project,q,offset:0};return run(op,a,0,revenueMarker(op,a))}
  evidence.append(action(t('मंज़ूर प्रमाण खोजें','Search approved evidence'),()=>open('project_evidence_search')),action(t('मंज़ूर प्रमाण सूची','Browse approved evidence'),()=>open('project_evidence_browse')),action(t('प्रोजेक्ट संदर्भ खोलें','Open project context'),()=>open('context')),node('p',t('वैकल्पिक पूरे आर्काइव में शब्द खोज; परिणाम उम्मीदवार हैं, प्रोजेक्ट असाइनमेंट नहीं।','Optional archive-wide literal search: candidate results, not project assignments.')),action(t('पूरे आर्काइव में उम्मीदवार खोजें','Search archive candidates'),()=>open('search')));$('out').append(evidence);
  const qualify=node('article');$('out').append(qualify);
- projectOverview($('out'),'revenue_intelligence',g,{onSelect:r=>{if(current()){s.project=r.id;project.value=r.id;notice.textContent=t('प्रोजेक्ट चुना; अगला स्रोत स्वयं खोलें।','Project selected; open a source explicitly.');updateSelected()}},onCoverage:()=>updateSelected()});
+ const compareRefresh=comparisonPanel($('out'),'revenue_intelligence',g);
+ projectOverview($('out'),'revenue_intelligence',g,{onSelect:r=>{if(current()){s.project=r.id;project.value=r.id;notice.textContent=t('प्रोजेक्ट चुना; अगला स्रोत स्वयं खोलें।','Project selected; open a source explicitly.');updateSelected()}},onCoverage:()=>{updateSelected();compareRefresh()}});
  const matrix=node('article');matrix.append(node('h3',t('3. रेवेन्यू मॉडल मैट्रिक्स','3. Revenue engine matrix')),node('p',t('छह सामान्य डिज़ाइन श्रेणियाँ; इन्हें ऐतिहासिक निजी प्रोजेक्ट या चालू कमाई न मानें।','Six generic design categories; not historical private project assignments or active earnings.')));
  const filter=selectLabel(matrix,'revenue-engine-filter','श्रेणी फिल्टर','Category filter',[['all',t('सभी मॉडल','All designs')],['nontrading',t('गैर-ट्रेडिंग मॉडल','Non-trading designs')],['scaling',t('केवल स्केलिंग ढाँचा','Scaling only')]]);filter.value=s.filter;const list=node('div');list.className='portfolio-cards';matrix.append(list);
  function draw(){list.replaceChildren();for(const [id,lane,hi,en,descHi,descEn,term] of revenueEngines){if(s.filter!=='all'&&lane!==s.filter)continue;const card=node('article'),detail=node('details');detail.open=s.engine===id;detail.ontoggle=()=>{if(current()&&detail.open)s.engine=id};detail.append(node('summary',t(hi,en)),node('p',t(descHi,descEn)),node('p',t('डिज़ाइन: सामान्य प्रस्ताव','Design: generic concept')),node('p',t('वास्तविक स्रोत दावा: समीक्षा नहीं','Actual source claim: not assessed')),node('p',t('तकनीकी प्रमाण: अज्ञात','Technical evidence: unknown')),node('p',t('बाहरी रूप से निपटी आय: अज्ञात','Externally settled revenue: unknown')));
