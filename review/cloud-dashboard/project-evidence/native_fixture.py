@@ -15,6 +15,7 @@ def data():
   c.execute("CREATE TABLE p34.conversations(conversation_id text PRIMARY KEY,title text,updated_at timestamptz)")
   c.execute("CREATE TABLE p34.project_registry(project_id text,record jsonb)")
   c.execute("CREATE TABLE p34.import_receipts(id int)")
+  c.execute("INSERT INTO p34.project_registry VALUES('P00','{}'),('P01','{}'),('P02','{}')")
   c.execute("CREATE TABLE p34.runtime_identity(singleton boolean PRIMARY KEY,project_id text,source_sha256 text)")
   c.execute("INSERT INTO p34.runtime_identity VALUES(true,%s,%s)",(P,S))
   c.execute(Path(__file__).with_name('schema.review.sql').read_text())
@@ -53,6 +54,12 @@ def main():
  data();p=Portfolio(reader,S,12,P,M)
  def search(project,q,offset=0):return p.read('project_evidence_search',{'project_id':project,'q':q,'offset':offset})
  def reveal(project,conv,n='n1'):return p.read('project_evidence',{'project_id':project,'conversation_id':conv,'node_id':n})
+ coverage=p.read('source_coverage',{});z=coverage['totals'];assert z['canonical_projects']==3 and z['approved_mapping_pairs']==7,z
+ assert z['stored_digest_project_nodes']==4 and z['reference_occurrences']==5 and z['hash_verified_project_nodes']==3,z
+ assert z['source_conversations']==4 and z['hash_verified_conversations']==3 and z['archive_conversations']>3,z
+ assert coverage['items'][0]['project_id']=='P00' and coverage['items'][0]['approved_mapping_pairs']==0 and coverage['items'][0]['hash_verified_project_nodes']==0
+ assert Portfolio(reader,S,12,P).read('source_coverage',{})['status']=='SOURCE_COVERAGE_NOT_BOUND'
+ print('PASS native source coverage: distinct evidence counts, hash recheck, no inferred membership or raw source result')
  d=search('P01','ERP');assert d['stored_digest_match_candidates']==3 and d['matching_source_ref_occurrences']==4 and d['page_verified_nodes']==2 and d['page_unverified_omitted']==1,d
  assert {r['conversation_id'] for r in d['evidence']}=={'erp','secondary'} and all('body_text' not in r for r in d['evidence'])
  assert {r['ref_occurrences'] for r in d['evidence']}=={1,2}

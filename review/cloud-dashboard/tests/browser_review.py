@@ -26,6 +26,13 @@ def run(browser,width):
     elif op in ('projects','context','decisions','tasks','graph'):
      d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','cluster':'Knowledge','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only'}
      if op=='projects':d['items'].append({'project_id':'P32','name':'Other synthetic','status':'REVIEW','cluster':'Commerce'})
+    elif op=='source_coverage':
+     assert b['args']=={}
+     base={'scope':'approved_source_coverage','execution_authorized':False}
+     if not state.get('coverage_mode'):d={**base,'status':'SOURCE_COVERAGE_NOT_BOUND','items':[],'totals':None}
+     else:
+      k={'stored_digest_project_nodes':2,'reference_occurrences':3,'source_conversations':2,'hash_verified_project_nodes':1,'hash_verified_conversations':1}
+      d={**base,'status':'SOURCE_COVERAGE_REVIEWED','mapping_manifest_sha256':'a'*64,'candidate_limit':500,'items':[{'project_id':'P99' if state['coverage_mode']=='foreign' else 'P34','approved_mapping_pairs':3,**k}],'totals':{'archive_conversations':5,'canonical_projects':1,'approved_mapping_pairs':3,'projects_with_hash_verified_sources':1,**k}}
     elif op=='source_associations':
      assert b['args']=={}
      base={'scope':'historical_source_association_review','review_state':'SOURCE_ASSOCIATION_REVIEW_ONLY','authority':'NONE','active':False,'allows_assignment':False,'execution_authorized':False,'after_candidate':None}
@@ -110,6 +117,9 @@ def run(browser,width):
  page.get_by_role('button',name='पहला पेज',exact=True).click();page.get_by_text('W-2 · Synthetic workstream 2',exact=True).wait_for()
  state['overlay_mode']='foreign';page.locator('[data-op=overlay_workstreams]').click();page.get_by_text('इंडेक्स उत्तर सत्यापित नहीं।',exact=True).wait_for();assert 'FOREIGN SENTINEL' not in page.locator('#out').inner_text()
  state['overlay_mode']=None
+ page.locator('[data-op=projects]').click();page.get_by_role('button',name='मंज़ूर स्रोत कवरेज',exact=True).click();page.get_by_text('मंज़ूर मैपिंग नहीं जुड़ी',exact=True).wait_for()
+ state['coverage_mode']='bound';page.locator('[data-op=projects]').click();page.get_by_role('button',name='मंज़ूर स्रोत कवरेज',exact=True).click();page.get_by_text('कैनोनिकल प्रोजेक्ट कवरेज',exact=True).wait_for();assert 'डेटा गायब' in page.locator('#out').inner_text()
+ state['coverage_mode']='foreign';page.locator('[data-op=projects]').click();page.get_by_role('button',name='मंज़ूर स्रोत कवरेज',exact=True).click();page.get_by_text('स्रोत कवरेज उत्तर सत्यापित नहीं।',exact=True).wait_for();assert 'P99' not in page.locator('#out').inner_text();state['coverage_mode']=None
  page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('स्रोत संबंध नहीं जुड़े',exact=True).wait_for()
  state['association_mode']='bound';page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('W-FIXTURE · अलग इंडेक्स कार्यक्षेत्र लक्ष्य',exact=True).wait_for();assert page.locator('#out button').count()==0
  state['association_mode']='foreign';page.locator('[data-op=decisions]').click();page.get_by_role('button',name='ऐतिहासिक स्रोत संबंध समीक्षा',exact=True).click();page.get_by_text('स्रोत संबंध उत्तर सत्यापित नहीं।',exact=True).wait_for();assert 'W-FOREIGN' not in page.locator('#out').inner_text();state['association_mode']=None
