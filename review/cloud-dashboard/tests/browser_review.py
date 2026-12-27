@@ -154,6 +154,14 @@ def run(browser,width):
  page.locator('#signin-code').fill('987654');page.locator('#signin-code-form button').click();page.locator('#metrics article').first.wait_for();assert page.locator('#signin-code').input_value()=='';assert '2 / 4' in page.locator('#migration').inner_text();assert page.locator('#modules button').count()==20
  page.reload();page.locator('#metrics article').first.wait_for();assert state['auth_actions'].count('signin-code-send')==1
  page.locator('#portfolio-filter').wait_for();assert page.locator('.portfolio-cards article').count()==2
+ page.get_by_text('मंज़ूर स्रोत कवरेज अभी जुड़ी नहीं; अज्ञात।',exact=True).wait_for()
+ assert page.locator('.showcase-visual').count()==2 and page.locator('.showcase-visual img').count()==0 and page.locator('.showcase-visual iframe').count()==0
+ assert page.locator('.showcase-node strong').all_text_contents()==['P34','—','—','P32','—','—'] and page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+ assert 'source_coverage' in state['ops'] # one metadata-only initial coverage check, no body prefetch
+ state['coverage_mode']='home';showAt=len(state['ops']);page.get_by_role('button',name='मंज़ूर कवरेज अभी जाँचें',exact=True).click();page.get_by_text('इस सत्र की अलग मंज़ूर स्रोत जाँच उपलब्ध; हर प्रोजेक्ट की संख्या अलग है।',exact=True).wait_for();assert state['ops'][showAt:]==['source_coverage'];assert page.locator('.showcase-node strong').all_text_contents()==['P34','3','1','P32','0','0']
+ exact_project_card_button('संदर्भ खोलें').click();page.get_by_text('Recorded next action',exact=True).wait_for();page.get_by_role('button',name='पोर्टफोलियो पर लौटें',exact=True).click();page.locator('#portfolio-filter').wait_for()
+ page.locator('#language').click();page.get_by_text('From knowledge to evidence, from evidence to decisions',exact=True).wait_for();assert page.get_by_role('group',name='Generic evidence schematic, not an actual project image').count()==2;assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();page.locator('#portfolio-filter').wait_for()
+ state['coverage_mode']=None;page.get_by_role('button',name='मंज़ूर कवरेज अभी जाँचें',exact=True).click();page.get_by_text('मंज़ूर स्रोत कवरेज अभी जुड़ी नहीं; अज्ञात।',exact=True).wait_for();assert page.locator('.showcase-node strong').all_text_contents()==['P34','—','—','P32','—','—']
  page.locator('#portfolio-filter').fill('Commerce');assert page.locator('.portfolio-cards article').count()==1;assert 'Other synthetic' in page.locator('.portfolio-cards').inner_text()
  page.locator('#portfolio-filter').fill('');page.locator('#portfolio-status').select_option('PARTIAL');assert page.locator('.portfolio-cards article').count()==1
  page.locator('#portfolio-status').select_option('');assert page.locator('.portfolio-cards article').count()==2
