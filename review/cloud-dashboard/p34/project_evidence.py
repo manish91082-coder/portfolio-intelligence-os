@@ -1,5 +1,5 @@
 """Inert, explicit project-scoped historical evidence reader. No routing or writes."""
-import hashlib,re
+import hashlib,math,re
 from datetime import datetime,timezone
 from .body_page import window as body_window
 HASH=re.compile(r'[0-9a-f]{64}\Z')
@@ -50,10 +50,12 @@ def project_read(rows,op,args,expected_manifest,source,source_project):
   if (v:=verified(r[:-1] if timeline else r,False)) is None:continue
   if timeline:
    stamp=r[-1]
-   if stamp is not None and (not isinstance(stamp,datetime) or stamp.utcoffset() is None):
+   # Canonical historical export stores conversation update_time as Unix seconds
+   # in a double precision column. No unit guessing, coercion or local timezone.
+   if stamp is not None and (type(stamp) not in (int,float) or not 946684800<=stamp<4102444800 or not math.isfinite(stamp)):
     from .backend import Closed
     raise Closed()
-   v['conversation_updated_at']=stamp.astimezone(timezone.utc).isoformat(timespec='microseconds').replace('+00:00','Z') if stamp is not None else None
+   v['conversation_updated_at']=datetime.fromtimestamp(stamp,tz=timezone.utc).isoformat(timespec='microseconds').replace('+00:00','Z') if stamp is not None else None
   items.append(v)
  return {**result,**({'order':'conversation_updated_desc'} if timeline else {}),'status':'APPROVED_HISTORICAL_MATCHES' if items else 'NO_APPROVED_MATCH',
   'evidence':items,'approved_conversation_mappings':int(approved),'stored_digest_match_candidates':int(total),
