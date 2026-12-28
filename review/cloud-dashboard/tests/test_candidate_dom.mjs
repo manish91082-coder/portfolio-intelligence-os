@@ -1,7 +1,7 @@
 /** Deterministic DOM-contract harness, not browser/layout proof. Evaluates exact existing app.js in VM. */
 import assert from 'node:assert/strict';import vm from 'node:vm';import {readFileSync} from 'node:fs';import {createHash} from 'node:crypto';
 const exact=new URL('../public/app.js',import.meta.url),src=readFileSync(exact,'utf8');
-assert.equal(createHash('sha256').update(src).digest('hex'),'c23d3b29210f502b91e348f417a4e1dda171c51633a7215dade5e418e4059cc4');
+assert.equal(createHash('sha256').update(src).digest('hex'),'4b621865442266c9e7a1a62ef8345604186fc4d58a9cdf289ae30a975690f3fb');
 let focusElement=null;
 class Element {
  constructor(tag,id=''){this.tag=tag;this.id=id;this.children=[];this.dataset={};this.attrs={};this.value='';this.hidden=false;this._text='';this.className=''}
@@ -466,4 +466,6 @@ get('out').replaceChildren();vm.runInContext("controlCenterPanel({...cc,status:'
 
 get('out').replaceChildren();vm.runInContext("controlCenterPanel({...cc,status:'CONTROL_CENTER_UNAVAILABLE',manifest:null,manifest_sha256:null,admission_reason:'HASH_MISMATCH'},generation)",ctx);assert(text().includes('Snapshot hash mismatch')&&!text().includes('Fictional project')&&!flatten(get('out')).some(x=>x.tag==='a'));const ccRefresh=buttons().find(x=>x.textContent==='Refresh reviewed snapshot');assert(ccRefresh);ok('optional feature admission emits fixed reason with no project payload or links');
 get('out').replaceChildren();vm.runInContext("controlCenterPanel({...cc,status:'CONTROL_CENTER_UNAVAILABLE',manifest:null,manifest_sha256:null,admission_reason:'SYNTHETIC_SECRET_NOT_ALLOWED'},generation)",ctx);assert(!text().includes('SYNTHETIC_SECRET_NOT_ALLOWED'));await run('projects',{});let oldRefreshAt=calls.length;await ccRefresh.onclick();assert.equal(calls.length,oldRefreshAt);assert(showcaseCards().length>0);ok('unknown reason not rendered and stale refresh cannot alter existing authorized portfolio');
+
+get('out').replaceChildren();vm.runInContext("controlCenterPanel({...cc,status:'CONTROL_CENTER_PENDING',manifest:null,manifest_sha256:null},generation)",ctx);assert(text().includes('single snapshot admission is pending')&&!text().includes('Fictional project')&&!flatten(get('out')).some(x=>x.tag==='a'));ok('pending single admission does not display project data or links');
 console.log('TOTAL '+tests+' deterministic exact-app DOM contract checks; no actual browser/layout/host evidence');
