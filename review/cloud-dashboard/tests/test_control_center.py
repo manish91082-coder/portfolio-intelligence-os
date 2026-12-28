@@ -1,6 +1,8 @@
-import copy,hashlib,json,unittest
+import copy,hashlib,json,unittest,os,tempfile
+from pathlib import Path
+from unittest.mock import patch
 from datetime import datetime,timezone,timedelta
-from p34.control_center import ControlCenter,InvalidManifest,load,PIN,MAX_BYTES
+from p34.control_center import ControlCenter,InvalidManifest,load,PIN,MAX_BYTES,UnavailableControlCenter
 from p34.backend import Portfolio,Closed
 import test_cloud as cloud
 from test_cloud import Fixture,H,SOURCE_PROJECT,C
@@ -19,8 +21,8 @@ class ControlTests(unittest.TestCase):
   raw=pack(fixture());pin=hashlib.sha256(raw).hexdigest()
   for mode in ['owner-verification','bootstrap-closed']:
    with self.assertRaises(Closed):load({PIN:pin},mode,lambda:raw)
-  for value in ['', 'a'*64]:
-   with self.assertRaises(Closed):load({PIN:value},'owner-test',lambda:raw)
+  for value,reason in [('', 'PIN_INVALID'),('a'*64,'HASH_MISMATCH')]:
+   self.assertEqual(load({PIN:value},'owner-test',lambda:raw).read()['admission_reason'],reason)
   self.assertEqual(load({PIN:pin},'owner-test',lambda:raw,lambda:NOW).read()['manifest'],fixture())
  def test_invalid_links(self):
   for url in ['https://evil.example/','https://fixture-app.fixture-tenant.chatgpt.site/?x=1','https://fixture-app.fixture-tenant.chatgpt.site:443/','https://fixture-app.fixture-tenant.chatgpt.site/%2e','https://github.com/foreign/repo','https://drive.google.com/file/d/abcdefghijk/view#x','javascript:alert(1)','https://fixture-app.fixture-tenant.chatgpt.site/a/../']:
@@ -40,4 +42,45 @@ class ControlTests(unittest.TestCase):
   self.assertEqual(req(f,p,b)[0],401);f.active=True
   res=req(f,p,b,cookie=C);self.assertEqual(res[0],200);self.assertIn(b'Synthetic project',res[2])
   self.assertEqual(req(f,p,{**b,'args':{'project_id':'FIX-1'}},cookie=C)[0],503)
+  f.active=False;self.assertEqual(req(f,p,b,cookie=C)[0],401)
+
+ def test_feature_only_admission_errors_and_no_payload(self):
+  def bind(raw,pin=None,clock=lambda:NOW):
+   return load({PIN:pin if pin is not None else hashlib.sha256(raw).hexdigest()},'owner-test',lambda:raw,clock).read()
+  bad=fixture();bad['projects'][0]['task_ids']=[]
+  for result,reason in [(bind(b''),'FILE_SIZE'),(bind(b'x'*(MAX_BYTES+1)),'FILE_SIZE'),(bind(pack(bad)),'SCHEMA_INVALID'),(bind(b'{\"schema_version\":\"x\"}'),'SCHEMA_INVALID'),(bind(pack(fixture()),clock=lambda:NOW-timedelta(minutes=6)),'TIME_INVALID')]:
+   self.assertEqual(result,{'scope':'owner_reviewed_project_control_center','status':'CONTROL_CENTER_UNAVAILABLE','execution_authorized':False,'approval_authorized':False,'manifest':None,'manifest_sha256':None,'admission_reason':reason})
+  raw=pack(fixture());pin=hashlib.sha256(raw).hexdigest()
+  def boom():raise RuntimeError('SYNTHETIC_PRIVATE_VALUE_MUST_NEVER_BE_OUTPUT')
+  result=load({PIN:pin},'owner-test',boom).read()
+  self.assertEqual(result['admission_reason'],'INTERNAL');self.assertNotIn('PRIVATE_VALUE',json.dumps(result))
+  self.assertEqual(UnavailableControlCenter('SYNTHETIC_PRIVATE_SECRET').read()['admission_reason'],'INTERNAL')
+ def test_real_fictional_file_regular_symlink_directory_and_missing(self):
+  raw=pack(fixture());pin=hashlib.sha256(raw).hexdigest()
+  with tempfile.TemporaryDirectory(prefix='p34-fixture-') as td:
+   f=Path(td)/'fictional.json';alias=Path(td)/'fictional-link.json'
+   with patch('p34.control_center.FILE',str(f)):
+    self.assertEqual(load({PIN:pin},'owner-test',clock=lambda:NOW).read()['admission_reason'],'FILE_MISSING')
+    f.write_bytes(raw)
+    self.assertEqual(load({PIN:pin},'owner-test',clock=lambda:NOW).read()['manifest'],fixture())
+    f.write_bytes(b'x'*(MAX_BYTES+1))
+    self.assertEqual(load({PIN:pin},'owner-test',clock=lambda:NOW).read()['admission_reason'],'FILE_SIZE')
+    f.write_bytes(raw+b' ')
+    self.assertEqual(load({PIN:pin},'owner-test',clock=lambda:NOW).read()['admission_reason'],'HASH_MISMATCH')
+    f.write_bytes(raw)
+   alias.symlink_to(f)
+   with patch('p34.control_center.FILE',str(alias)):
+    self.assertEqual(load({PIN:pin},'owner-test',clock=lambda:NOW).read()['admission_reason'],'FILE_TYPE_OR_SYMLINK')
+   with patch('p34.control_center.FILE',td):
+    self.assertEqual(load({PIN:pin},'owner-test',clock=lambda:NOW).read()['admission_reason'],'FILE_TYPE_OR_SYMLINK')
+   with patch('p34.control_center.os.open',side_effect=PermissionError('FICTIONAL_PERMISSION_DETAIL')):
+    self.assertEqual(load({PIN:pin},'owner-test',clock=lambda:NOW).read()['admission_reason'],'FILE_ACCESS')
+ def test_unavailable_route_owner_only_and_legacy_summary_survives(self):
+  f=Fixture();raw=pack(fixture());unavailable=load({PIN:'b'*64},'owner-test',lambda:raw)
+  p=Portfolio(lambda:cloud.DB(),H,4,SOURCE_PROJECT,control_center=unavailable);req=cloud.Tests().req
+  b={'action':'read','operation':'project_control_center','args':{}};summary={'action':'read','operation':'summary','args':{}}
+  self.assertEqual(req(f,p,b)[0],401)
+  f.active=True
+  self.assertEqual(req(f,p,summary,cookie=C)[0],200)
+  res=req(f,p,b,cookie=C);self.assertEqual(res[0],200);self.assertEqual(json.loads(res[2])['admission_reason'],'HASH_MISMATCH');self.assertIn('no-store',res[1]['Cache-Control']);self.assertNotIn(b'Synthetic project',res[2])
   f.active=False;self.assertEqual(req(f,p,b,cookie=C)[0],401)

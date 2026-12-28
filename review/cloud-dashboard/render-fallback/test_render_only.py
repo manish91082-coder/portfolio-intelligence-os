@@ -72,6 +72,20 @@ class TestApp(unittest.TestCase):
    self.assertFalse(connector.called)
    self.assertIsNone(configured(owner).db.expected_mapping_sha)
    self.assertEqual(configured({**owner,'P34_EXPECTED_MAPPING_SHA256':'b'*64}).db.expected_mapping_sha,'b'*64)
+   # Optional Control Center admission failure must not prevent startup of the existing approved dashboard.
+   from p34.control_center import PIN
+   with patch('p34.control_center._read_fixed_file',side_effect=RuntimeError('FICTIONAL_VALUE_NEVER_EXPOSE')):
+    a=configured({**owner,PIN:'b'*64})
+    self.assertEqual(a.db.control_center.read()['admission_reason'],'INTERNAL')
+    self.assertEqual(self.req(a,path='/')[0],200)
+    self.assertEqual(self.req(a,{'action':'read','operation':'project_control_center','args':{}})[0],401)
+    self.req(a,{'action':'signin-code-send','email':E})
+    self.assertEqual(self.req(a,{'action':'signin-code-confirm','email':E,'otp':'987654'})[0],200)
+    self.assertEqual(self.req(a,{'action':'read','operation':'summary','args':{}},C)[0],200)
+    r=self.req(a,{'action':'read','operation':'project_control_center','args':{}},C)
+    self.assertEqual(json.loads(r[2])['admission_reason'],'INTERNAL');self.assertNotIn(b'FICTIONAL_VALUE',r[2])
+   with self.assertRaises(Closed):configured({**env,PIN:'b'*64})
+   with self.assertRaises(Closed):configured({**owner,PIN:'b'*64,'P34_EXPECTED_FALLBACK_COMMIT':'d'*40})
    with self.assertRaises(Closed): configured({**owner,'P34_RUNTIME_MODE':'owner-verification','P34_EXPECTED_MAPPING_SHA256':'b'*64})
 
  def test_bound_exact_p32_scope_and_manifest_denial(self):
