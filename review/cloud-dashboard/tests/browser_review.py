@@ -1,7 +1,9 @@
 """Actual headless browser with intercepted synthetic responses; no external I/O."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import json,os
+import json,os,sys
+# Shared synthetic fixture imports the reviewed local p34 package; never use global site data.
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 ROOT=Path(__file__).resolve().parents[1]/'public';SITE='https://p34-fixture.invalid'
 def run(browser,width):
  context=browser.new_context(viewport={'width':width,'height':900},service_workers='block'); state={'signed':False,'ops':[],'unexpected':[],'project_requests':[],'auth_actions':[],'otp_sent':False}; errors=[]
@@ -23,6 +25,9 @@ def run(browser,width):
    elif op:
     state['ops'].append(op)
     if op=='summary':d={'messages':2,'target_messages':4,'conversations':1,'projects':1,'import_batches':1,'migration_verified_complete':False,'remaining_estimate':2,'count_target_reached':False,'counts_only':True,'count_scope':'CURRENT_READER_DB','independent_reconciliation':'NOT_BOUND_IN_RUNTIME','status':'PARTIAL_OR_COUNT_MISMATCH_RECONCILIATION_REQUIRED'}
+    elif op=='project_control_center':
+     from test_control_center import fixture
+     d={'scope':'owner_reviewed_project_control_center','status':'CONTROL_CENTER_REVIEWED_SNAPSHOT' if state.get('control_bound') else 'CONTROL_CENTER_NOT_BOUND','execution_authorized':False,'approval_authorized':False,'manifest':fixture() if state.get('control_bound') else None,'manifest_sha256':'b'*64 if state.get('control_bound') else None}
     elif op in ('projects','context','decisions','tasks','graph'):
      d={'items':[{'project_id':'P34','name':'Synthetic Project','status':'PARTIAL','cluster':'Knowledge','next_action':'Recorded next action','source_confidence':'Historical confidence','governance_note':'Review required'}],'authority':'Synthetic historical registry only','execution_authorized':False}
      if op=='projects':d['items'].append({'project_id':'P32','name':'Other synthetic','status':'REVIEW','cluster':'Commerce'})
@@ -83,7 +88,12 @@ def run(browser,width):
       if state.pop('defer_candidate',False):state['deferred_candidate']=(r,d);return
     elif op in ('project_evidence_search','project_evidence_browse'):
      state['project_requests'].append((op,b['args']))
-     if state.get('coverage_mode')=='overlap' and op=='project_evidence_browse':
+     if state.get('control_browse') and op=='project_evidence_browse':
+      a=b['args'];assert a['project_id']=='P32'
+      if state['control_browse']=='error':r.fulfill(status=503,json={'status':'SERVICE_UNAVAILABLE'});return
+      row={'scope':'approved_project','project_id':'P32','conversation_id':'fixture','node_id':'fixture-node','title':'Synthetic control source','body_sha256':'a'*64,'author_role':'user','decision_status':'APPROVED_PRIMARY','hash_verified':True,'ref_occurrences':1}
+      rows=[] if state['control_browse']=='empty' else [row];d={'project_id':'P32','execution_authorized':False,'mapping_manifest_sha256':'c'*64,'status':'APPROVED_HISTORICAL_MATCHES','approved_conversation_mappings':1,'matching_source_ref_occurrences':len(rows),'page_verified_nodes':len(rows),'offset':a['offset'],'limit':20,'has_more':bool(rows and a['offset']==0),'evidence':rows}
+     elif state.get('coverage_mode')=='overlap' and op=='project_evidence_browse':
       a=b['args'];pid=a['project_id'];assert pid in ('P34','P32') and a['offset']==0
       def source(c,n,h,kind):
        return {'project_id':pid,'conversation_id':c,'node_id':n,'author_role':'user','body_sha256':h*64,'decision_status':kind,'decision_sha256':'d'*64,'occurrence_sha256':'e'*64,'source_pack_sha256':'f'*64,'source_shard_sha256':'1'*64,'ref_occurrences':1,'title':c,'hash_verified':True,'scope':'approved_project'}
@@ -151,7 +161,7 @@ def run(browser,width):
   page.goto(SITE+'/')
  page.locator('#login').wait_for();assert 'signin-code-send' not in state['auth_actions']
  page.locator('#email').fill('owner@example.test');page.locator('#signin-code-send').click();page.get_by_text('साइन-इन कोड अनुरोध स्वीकार।',exact=True).wait_for()
- page.locator('#signin-code').fill('987654');page.locator('#signin-code-form button').click();page.locator('#metrics article').first.wait_for();assert page.locator('#signin-code').input_value()=='';assert '2 / 4' in page.locator('#migration').inner_text();assert page.locator('#modules button').count()==20
+ page.locator('#signin-code').fill('987654');page.locator('#signin-code-form button').click();page.locator('#metrics article').first.wait_for();assert page.locator('#signin-code').input_value()=='';assert '2 / 4' in page.locator('#migration').inner_text();assert page.locator('#modules button').count()==21
  page.reload();page.locator('#metrics article').first.wait_for();assert state['auth_actions'].count('signin-code-send')==1
  page.locator('#portfolio-filter').wait_for();assert page.locator('.portfolio-cards article').count()==2
  page.get_by_text('मंज़ूर स्रोत कवरेज अभी जुड़ी नहीं; अज्ञात।',exact=True).wait_for()
@@ -191,6 +201,16 @@ def run(browser,width):
   if op=='revenue_intelligence':assert len(state['ops'])==count;continue
   if op in ('research','science','patents','economics','hybrid','decisions'):assert state['ops'][count:]==['projects','source_coverage'];continue
   assert ('project_evidence_browse' if op=='graph' else 'summary' if op in ('audit','recovery') else 'attachment_summary' if op=='documents' else op) in state['ops'][count:],op
+ state['control_bound']=True;page.locator('[data-op=project_control_center]').click();page.locator('#control-query').wait_for();assert page.get_by_text('Synthetic project',exact=True).count()==1;assert page.locator('.control-link a').get_attribute('rel')=='noopener noreferrer';assert page.locator('.control-link a').get_attribute('href')=='https://fixture-app.fixture-tenant.chatgpt.site/'
+ page.locator('#control-query').fill('missing');assert page.locator('.portfolio-cards article').count()==0;page.locator('#control-query').fill('Synthetic project');assert page.locator('.portfolio-cards article').count()==1;assert page.get_by_text('Synthetic task',exact=True).count()==1;page.locator('#control-query').fill('Synthetic task');assert page.locator('.portfolio-cards article').count()==1
+ page.locator('#control-task').select_option('DONE');assert page.locator('.portfolio-cards article').count()==0;page.locator('#control-task').select_option('TODO');assert page.locator('.portfolio-cards article').count()==1
+ page.locator('#language').click();page.get_by_text('Reviewed work snapshot',exact=True).wait_for();assert page.locator('#control-query').input_value()=='Synthetic task';page.locator('#language').click();page.locator('#control-query').wait_for();assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+ state['control_browse']='paged';page.get_by_role('button',name='मंज़ूर स्रोत',exact=True).click();page.get_by_role('button',name='उसी कार्य केंद्र पर लौटें',exact=True).wait_for();page.get_by_role('button',name='अगला',exact=True).click();page.get_by_role('button',name='उसी कार्य केंद्र पर लौटें',exact=True).wait_for();assert state['project_requests'][-1][1]['offset']==20
+ page.get_by_role('button',name='पिछला',exact=True).click();page.get_by_role('button',name='उसी कार्य केंद्र पर लौटें',exact=True).wait_for();assert state['project_requests'][-1][1]['offset']==0;page.get_by_role('button',name='उसी कार्य केंद्र पर लौटें',exact=True).click();page.locator('#control-query').wait_for();assert page.locator('#control-query').input_value()=='Synthetic task';assert page.evaluate("document.activeElement.textContent==='Synthetic project'")
+ for mode in ['empty','error']:
+  state['control_browse']=mode;page.get_by_role('button',name='मंज़ूर स्रोत',exact=True).click();page.get_by_role('button',name='उसी कार्य केंद्र पर लौटें',exact=True).wait_for();page.get_by_role('button',name='उसी कार्य केंद्र पर लौटें',exact=True).click();page.locator('#control-query').wait_for();assert page.locator('#control-query').input_value()=='Synthetic task'
+ state['control_browse']=None
+ state['control_bound']=False;page.locator('[data-op=project_control_center]').click();page.get_by_text('मालिक का सत्यापित कार्य केंद्र अभी उपलब्ध नहीं है।',exact=True).wait_for();assert page.locator('.control-link').count()==0
  state['coverage_mode']='home';before=len(state['ops']);page.locator('[data-op=research]').click();page.locator('#topic-match').wait_for();assert state['ops'][before:]==['projects','source_coverage'];assert 'Synthetic Project' in page.locator('#out').inner_text() and 'Other synthetic' in page.locator('#out').inner_text()
  page.locator('#topic-match').select_option('unlinked');assert 'Other synthetic' in page.locator('#out').inner_text() and 'Synthetic Project' not in page.locator('#out').inner_text();page.locator('#topic-match').select_option('covered');assert 'Synthetic Project' in page.locator('#out').inner_text() and 'Other synthetic' not in page.locator('#out').inner_text()
  page.locator('#topic-match').select_option('all');page.locator('#topic-project-filter').fill('Synthetic Project');page.locator('#topic-cluster').select_option('Knowledge');exact_project_card_button('प्रोजेक्ट संदर्भ').click();page.get_by_role('button',name='विषय के प्रोजेक्ट प्रमाण पर लौटें',exact=True).click();page.locator('#topic-project-filter').wait_for();assert page.locator('#topic-project-filter').input_value()=='Synthetic Project' and page.locator('#topic-cluster').input_value()=='Knowledge';assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();page.get_by_text('Recorded projects and their evidence',exact=True).wait_for();page.locator('#language').click();page.get_by_text('दर्ज प्रोजेक्ट और उनके प्रमाण',exact=True).wait_for()
@@ -350,9 +370,9 @@ def run(browser,width):
  page.get_by_role('button',name='बातचीत अटैचमेंट मेटाडेटा').click();page.get_by_role('button',name='उसी मूल प्रमाण पर लौटें').click();page.get_by_role('button',name='पिछला सामग्री पेज').wait_for();assert state['body_requests'][-1][1]['expected_body_sha256']=='a'*64 and state['body_requests'][-1][1]['body_offset']==16000
  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth');page.locator('#language').click();assert page.locator('[data-op=projects]').inner_text()=='Portfolio';page.wait_for_function("document.getElementById('status').textContent === ''");page.locator('[data-op=projects]').click();page.locator('#portfolio-filter').wait_for();page.locator('#portfolio-filter').fill('Other synthetic');page.locator('#portfolio-status').select_option('REVIEW');assert page.locator('.showcase-grid .showcase-card').count()==1;page.locator('#logout').click();page.locator('#login').wait_for();assert page.locator('#out').inner_text()=='' and page.locator('#metrics').inner_text()==''
  page.locator('#email').fill('owner@example.test');page.locator('#signin-code-send').click();page.get_by_text('Sign-in code request accepted.',exact=True).wait_for();page.locator('#signin-code').fill('987654');page.locator('#signin-code-form button').click();page.locator('#portfolio-filter').wait_for();assert page.locator('#portfolio-filter').input_value()=='' and page.locator('#portfolio-status').input_value()=='' and page.locator('.showcase-grid .showcase-card').count()==2
- assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 20 controls including domain/decision project evidence and Revenue research, explicit linked candidate/source/attachment return and OTP/reload, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
+ assert not state['unexpected'] and not errors,(state['unexpected'],errors);context.close();print(f'PASS actual Chromium {width}px: 21 controls including domain/decision project evidence and Revenue research, explicit linked candidate/source/attachment return and OTP/reload, partial counts, conversation/evidence, escaped markup, project-only source explicit reveal and abstention, bilingual, logout, no overflow/network')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=os.getenv('P34_CHROMIUM_EXECUTABLE') or None,headless=True,args=['--no-sandbox','--disable-background-networking'])
  try:
-  for w in [1440,390]:run(b,w)
+  for w in [1440,390,320]:run(b,w)
  finally:b.close()
