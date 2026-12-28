@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from urllib.parse import urlsplit
 BASE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(BASE))
-BASE_MANIFEST='cc09a0858b49d84a5ba84690d647f70818660c9c2b3e2aa19b8aa985f4c8ddc0'
+BASE_MANIFEST='17049be713e3067ad053454a9a9e46ca12dce4bbd0d0e831fb43fb329dd8b43f'
 STATIC={'/':('index.html','text/html; charset=utf-8'),'/index.html':('index.html','text/html; charset=utf-8'),'/app.js':('app.js','application/javascript; charset=utf-8'),'/style.css':('style.css','text/css; charset=utf-8')}
 def check_base():
  mf=(BASE/'SHA256SUMS').read_bytes()
@@ -32,6 +32,7 @@ from p34.auth import ManagedOwner,cookie_value,CLEAR,read_json
 from p34.backend import Portfolio,postgres_connector,Closed,string,exact
 from p34.http import handler,respond
 from p34.binding_pins import DATA_PIN_KEYS,review_pins,review_connection,dormant_reader_pins
+from p34.control_center import load as load_control_center
 PUBLIC=Path(__file__).resolve().parent/'public-login'
 CSS='text/css; charset=utf-8';HTML='text/html; charset=utf-8';JS='application/javascript; charset=utf-8'
 STATIC_HEADERS={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex,nofollow','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"}
@@ -101,7 +102,8 @@ def configured(env=os.environ):
  dsn,endpoint=review_connection(env,(mapping,projection,attachment))
  overlay,association=dormant_reader_pins(env,env.get('P34_RUNTIME_MODE'),(mapping,projection,attachment),endpoint)
  a=ManagedOwner(env['P34_AUTH_BASE'],origin,env['P34_OWNER_USER_ID'],env['P34_AUTH_COOKIE_NAME'],env['P34_OWNER_EMAIL'])
- db=Portfolio(postgres_connector(dsn,expected_endpoint=endpoint),env['P34_SOURCE_SHA256'],int(env['P34_TARGET_MESSAGES']),env['P34_EXPECTED_SOURCE_PROJECT_ID'],expected_mapping_sha=mapping,expected_review_projection_sha=projection,expected_attachment_snapshot_sha=attachment,expected_workstream_overlay_pins=overlay,expected_source_association_pins=association)
+ control=load_control_center(env,env.get('P34_RUNTIME_MODE'))
+ db=Portfolio(postgres_connector(dsn,expected_endpoint=endpoint),env['P34_SOURCE_SHA256'],int(env['P34_TARGET_MESSAGES']),env['P34_EXPECTED_SOURCE_PROJECT_ID'],expected_mapping_sha=mapping,expected_review_projection_sha=projection,expected_attachment_snapshot_sha=attachment,expected_workstream_overlay_pins=overlay,expected_source_association_pins=association,control_center=control)
  return App(origin,a,db)
 def handler_class(app):
  class H(BaseHTTPRequestHandler):

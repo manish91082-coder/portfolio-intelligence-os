@@ -1,0 +1,153 @@
+# Isolated source-only visual QA. No host, DB, provider, secret or real data.
+name: P34 control center R1 synthetic browser CI
+on:
+  push:
+    branches: [qa/p34-control-center-r1-20261228]
+    paths:
+      - '.github/workflows/p34-control-center-r1-isolated-ci.yml'
+permissions:
+  contents: read
+concurrency:
+  group: p34-control-center-r1-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  review:
+    if: github.repository == 'manish91082-coder/portfolio-intelligence-os' && github.ref == 'refs/heads/qa/p34-control-center-r1-20261228' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact one-parent source candidate and thirteen changed paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 05089780811aa209794051d2f347c2d8c9fe9b6c
+          test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+          expected=$(printf '%s\n' '.github/workflows/p34-control-center-r1-isolated-ci.yml' 'review/cloud-dashboard/SHA256SUMS' 'review/cloud-dashboard/p34/backend.py' 'review/cloud-dashboard/p34/binding_pins.py' 'review/cloud-dashboard/p34/control_center.py' 'review/cloud-dashboard/p34/http.py' 'review/cloud-dashboard/public/app.js' 'review/cloud-dashboard/public/style.css' 'review/cloud-dashboard/render-fallback/SHA256SUMS' 'review/cloud-dashboard/render-fallback/render_only.py' 'review/cloud-dashboard/tests/browser_review.py' 'review/cloud-dashboard/tests/test_candidate_dom.mjs' 'review/cloud-dashboard/tests/test_control_center.py' | LC_ALL=C sort)
+          modified=$(printf '%s\n' 'review/cloud-dashboard/SHA256SUMS' 'review/cloud-dashboard/p34/backend.py' 'review/cloud-dashboard/p34/binding_pins.py' 'review/cloud-dashboard/p34/http.py' 'review/cloud-dashboard/public/app.js' 'review/cloud-dashboard/public/style.css' 'review/cloud-dashboard/render-fallback/SHA256SUMS' 'review/cloud-dashboard/render-fallback/render_only.py' 'review/cloud-dashboard/tests/browser_review.py' 'review/cloud-dashboard/tests/test_candidate_dom.mjs' | LC_ALL=C sort)
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --diff-filter=M --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$modified"
+          test "$(git diff --diff-filter=A --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/p34-control-center-r1-isolated-ci.yml' 'review/cloud-dashboard/p34/control_center.py' 'review/cloud-dashboard/tests/test_control_center.py' | LC_ALL=C sort)"
+          sha256sum -c - <<'EXACTSOURCE'
+          17049be713e3067ad053454a9a9e46ca12dce4bbd0d0e831fb43fb329dd8b43f  review/cloud-dashboard/SHA256SUMS
+          e0b083d2d973cffb36b11ea8bd657552490fb995949876a1110910aced3c694f  review/cloud-dashboard/p34/backend.py
+          6f0c603912b7e0049e1fa25876ccc08aae094487159584ed9c66612626383802  review/cloud-dashboard/p34/binding_pins.py
+          5aae8d0dc471cae53daee9ff0cd4806c30e09431888c45fe3d1e3f68107d22bd  review/cloud-dashboard/p34/control_center.py
+          c0c3017ae1191e95dc4294e86ac135977b3d7089f558192c69eba22b900c4fc7  review/cloud-dashboard/p34/http.py
+          ec4a3d062b81e53548c22ae67cb468ec2e2644e9f1d2edfbff3459d0ef180881  review/cloud-dashboard/public/app.js
+          4683972bf549e82cc71394241c6553a559b2f474c0bdd578a28090859ff57510  review/cloud-dashboard/public/style.css
+          2ee5477e0138c708ac8356df746609d153c6a3ddd5a40319bb70041f6820f9f4  review/cloud-dashboard/render-fallback/SHA256SUMS
+          18ccfc699908e7f1571f50c89d0b18dd779c3e8c352d871398a32ff8f11bae29  review/cloud-dashboard/render-fallback/render_only.py
+          b1c51d1c41a5b4cb85b3f0321ec2076af316325dd075e17f380a7707189d07bb  review/cloud-dashboard/tests/browser_review.py
+          cec9ede552b8afcafb0d86f79e82233a0293be1e7ba4e178860c5c0f2d0ffbe4  review/cloud-dashboard/tests/test_candidate_dom.mjs
+          4facd7a04e5a4f9aba22f634cde84d0ae1bc4fcdbe8765335474fa56a9ac13f0  review/cloud-dashboard/tests/test_control_center.py
+          EXACTSOURCE
+          cd review/cloud-dashboard
+          sha256sum -c SHA256SUMS
+          (cd render-fallback && sha256sum -c SHA256SUMS)
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - name: Install pinned synthetic test dependencies and exact Chromium runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip --isolated install --disable-pip-version-check --index-url https://pypi.org/simple -r review/cloud-dashboard/requirements.txt playwright==1.62.0
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Execute complete local synthetic checks and 320/390/1440 Chromium without network
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD/review/cloud-dashboard"; python_bin=$(readlink -f "$(command -v python)"); node_bin=$(readlink -f "$(command -v node)")
+          user_id=$(id -u); group_id=$(id -g)
+          test "$user_id" != 0; test -x "$python_bin"; test -x "$node_bin"; test "$(node --version)" = v24.13.0
+          # Fail closed if a clean non-root OS network namespace cannot be created. No forwarded env secrets.
+          sudo unshare --net -- setpriv --reuid "$user_id" --regid "$group_id" --init-groups -- \
+            env -i HOME="$HOME" PATH="$PATH" PYTHONDONTWRITEBYTECODE=1 NODE_BIN="$node_bin" PYTHON_BIN="$python_bin" ROOT="$root" \
+            /bin/bash -euo pipefail -c '
+              cd "$ROOT"
+              "$NODE_BIN" --check public/app.js
+              "$NODE_BIN" --check tests/test_candidate_dom.mjs
+              "$NODE_BIN" tests/test_graph_scope.mjs
+              "$NODE_BIN" tests/test_candidate_dom.mjs | tee /tmp/p34-control-dom.log
+              grep -Fq "TOTAL 203 deterministic exact-app DOM contract checks" /tmp/p34-control-dom.log
+              "$PYTHON_BIN" -m unittest discover -s tests -v
+              (cd render-fallback && "$PYTHON_BIN" -m unittest test_render_only test_wire -v)
+              "$PYTHON_BIN" tests/browser_review.py | tee /tmp/p34-control-browser.log
+              grep -Fq "PASS actual Chromium 1440px" /tmp/p34-control-browser.log
+              grep -Fq "PASS actual Chromium 390px" /tmp/p34-control-browser.log
+              grep -Fq "PASS actual Chromium 320px" /tmp/p34-control-browser.log
+            '
+
+  native-pg17:
+    if: github.repository == 'manish91082-coder/portfolio-intelligence-os' && github.ref == 'refs/heads/qa/p34-control-center-r1-20261228' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: review/cloud-dashboard
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - name: Verify reviewed fixture source
+        run: |
+          sha256sum -c SHA256SUMS
+          bash -n native-fixture-harness/run-native-fixtures.sh
+          node --check native-fixture-harness/native-pg-adapter.mjs
+          node --check attachment-pg-review/test-local.mjs
+          node --check intelligence-review-v2/test-synthetic.mjs
+          node --check attachment-reader-review/test-attachment-reader.mjs
+          node --check increment-reader-transport-v2/test-v1-metadata.mjs
+          node --check increment-reader-transport-v2/test-v2-transport.mjs
+          bash -n multi-capture-v3-review/run-native-v3.sh
+          node --check multi-capture-v3-review/native-v3-adapter.mjs
+          node --check multi-capture-v3-review/test-native.mjs
+          node --check multi-capture-v3-review/test-native-race.mjs
+          node --check registry-overlay-review/test-reader.mjs
+          node --check source-association-review/test-reader.mjs
+          node --check canonical-source-association-review/test-native.mjs
+          node --check userarchive-metadata-review/validator.mjs
+          node --check userarchive-metadata-review/test-native.mjs
+          node userarchive-metadata-review/test-native.mjs --validate-only
+      - name: Install exact generic test dependencies
+        working-directory: review/cloud-dashboard/native-fixture-harness
+        run: npm ci --ignore-scripts --omit=optional --no-audit --no-fund
+      - name: Pull exact reviewed official PostgreSQL image
+        env:
+          POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+        run: docker pull "$POSTGRES_IMAGE"
+      - name: Run ten exact PostgreSQL 17.12 native synthetic fixtures with no network
+        env:
+          POSTGRES_IMAGE: postgres:17.12-bookworm@sha256:d37cf83f425854e3332fe14def56d7f1562ee512fe7b7888b9754e3b62d32a85
+        shell: bash
+        run: |
+          set -euo pipefail
+          NODE_BIN=$(readlink -f "$(command -v node)")
+          test -x "$NODE_BIN"
+          test "$(node --version)" = v24.13.0
+          test "$(node -p 'require("./native-fixture-harness/node_modules/pg/package.json").version')" = 8.23.1
+          test -f native-fixture-harness/node_modules/pg/lib/index.js
+          # No external env, credentials, published ports, host socket, or container network.
+          docker run --rm --pull never --network none --user postgres --read-only \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --tmpfs /tmp:rw,nodev,nosuid,size=256m,mode=1777 \
+            --mount "type=bind,source=$PWD,target=/review,readonly" \
+            --mount "type=bind,source=$NODE_BIN,target=/usr/local/bin/node,readonly" \
+            --env HOME=/tmp --env P34_PG_BIN=/usr/lib/postgresql/17/bin \
+            --env P34_NATIVE_PG_MODULE=/review/native-fixture-harness/node_modules/pg/lib/index.js \
+            --env P34_ATTACHMENT_REVIEW_DIR=/review/attachment-pg-review \
+            --env P34_INTELLIGENCE_REVIEW_DIR=/review/intelligence-review-v2 \
+            --entrypoint /bin/bash "$POSTGRES_IMAGE" \
+            -ec 'test "$(node --version)" = v24.13.0; bash /review/native-fixture-harness/run-native-fixtures.sh; bash /review/multi-capture-v3-review/run-native-v3.sh'
