@@ -1,0 +1,104 @@
+# Isolated fictional-only parser QA. No owner profile, body, keys, source data, deploy, or live effect.
+name: P34 isolated offline owner-guard fictional Chromium CI
+on:
+  push:
+    branches: [qa/p34-owner-offline-guard-r1-synthetic-20261228]
+    paths:
+      - '.github/workflows/p34-owner-offline-guard-r1-isolated-ci.yml'
+permissions:
+  contents: read
+concurrency:
+  group: p34-offline-owner-guard-r1-fictional-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fictional-owner-guard:
+    if: github.repository == 'manish91082-coder/portfolio-intelligence-os' && github.ref == 'refs/heads/qa/p34-owner-offline-guard-r1-synthetic-20261228' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify source scope and exact immutable fictional package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 962352952453590f7b885933e463b4a491c6da48
+          test "$(git rev-list --count HEAD^..HEAD)" = 1
+          expected=$(printf '%s\n' '.github/workflows/p34-owner-offline-guard-r1-isolated-ci.yml' 'review/offline-owner-guard-r1-synthetic/manifest.json' 'review/offline-owner-guard-r1-synthetic/qa-only.zip.part01' 'review/offline-owner-guard-r1-synthetic/qa-only.zip.part02' 'review/offline-owner-guard-r1-synthetic/qa-only.zip.part03' 'review/offline-owner-guard-r1-synthetic/qa-only.zip.part04')
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --diff-filter=A --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(sha256sum review/offline-owner-guard-r1-synthetic/qa-only.zip.part01 | cut -d' ' -f1)" = 9f6ce16d7e1d919e7f728226656487f6722ebbed4247ed1b9dcd7231ac9ac01a
+          test "$(sha256sum review/offline-owner-guard-r1-synthetic/qa-only.zip.part02 | cut -d' ' -f1)" = ab5a0ab552c7da816e60a2f2d8cf5bbf30647aa4a92891bf0c78e50a4cff3fa4
+          test "$(sha256sum review/offline-owner-guard-r1-synthetic/qa-only.zip.part03 | cut -d' ' -f1)" = e251001f920ed1bdc1f972f72d57f539bcd413bcd1e9e58c4a3aa7465e05dc73
+          test "$(sha256sum review/offline-owner-guard-r1-synthetic/qa-only.zip.part04 | cut -d' ' -f1)" = b71a56a554df20dda6f1aede324c8be99c15780469e64ff927317cac7de0caf1
+          test "$(sha256sum review/offline-owner-guard-r1-synthetic/manifest.json | cut -d' ' -f1)" = 307a6978137855f74bc4f5bb7ea84b0858d71a158428529b2d6995031cf7bce6
+          cat review/offline-owner-guard-r1-synthetic/qa-only.zip.part01 review/offline-owner-guard-r1-synthetic/qa-only.zip.part02 review/offline-owner-guard-r1-synthetic/qa-only.zip.part03 review/offline-owner-guard-r1-synthetic/qa-only.zip.part04 > "$RUNNER_TEMP/fictional.zip"
+          test "$(wc -c < "$RUNNER_TEMP/fictional.zip")" = 1696803
+          test "$(sha256sum "$RUNNER_TEMP/fictional.zip" | cut -d' ' -f1)" = 0410d74a57e123f5b939bbb6e6ad122ed68a1136137044c7b3051a665b874b38
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - name: Extract reviewed fictional-only exact members
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PYVERIFY'
+          import os, pathlib, hashlib, json, zipfile, re
+          h=lambda b:hashlib.sha256(b).hexdigest()
+          base=pathlib.Path('review/offline-owner-guard-r1-synthetic/manifest.json').read_bytes()
+          root=pathlib.Path(os.environ['RUNNER_TEMP']);out=root/'fictional-only';out.mkdir(mode=0o700)
+          m=json.loads(base);assert m['scope']=='FICTIONAL_SYNTHETIC_QA_ONLY_NO_OWNER_PROFILE'
+          files={f['path']:f for f in m['files']};assert len(files)==105
+          assert set(files)=={f['path'] for f in m['files']} and len(m['files'])==105
+          with zipfile.ZipFile(root/'fictional.zip') as z:
+              names=z.namelist();assert len(names)==106 and len(set(names))==106 and set(names)==set(files)|{'SYNTHETIC_MANIFEST.json'} and z.testzip() is None
+              assert z.read('SYNTHETIC_MANIFEST.json')==base and sum(i.file_size for i in z.infolist())==2897600
+              for f in z.infolist():
+                  n=f.filename;assert not f.is_dir() and ((f.external_attr>>16)&0o170000) in (0,0o100000) and f.file_size<=500000 and re.fullmatch(r'(?:qa/(?:fixtures/)?[A-Za-z0-9_.-]+|viewer_owner_template\.js|SYNTHETIC_MANIFEST\.json)',n) and '..' not in n
+                  data=z.read(f);assert n=='SYNTHETIC_MANIFEST.json' or (len(data)==files[n]['bytes'] and h(data)==files[n]['sha256'])
+                  if n.endswith('.html'):
+                      t=data.decode();p=json.loads(re.search(r'const PROFILE = (.*?);',t).group(1));assert p['mode']=='SYNTHETIC_ONLY' and 'const QA_FICTIONAL = true;' in t
+                  target=out/n;target.parent.mkdir(mode=0o700,parents=True,exist_ok=True);target.write_bytes(data)
+              assert sum(n.endswith('.html') for n in names)==47
+          assert h((out/'viewer_owner_template.js').read_bytes())=='29c572f72579681cc8a0cb7755f6000e639dd4cd176959172811e7e012f5dee6'
+          assert not any((out/n).exists() for n in ['P34_Owner_Offline_Viewer_Private.html','owner_profile_private.json','PROVENANCE_PRIVATE.json'])
+          print('Verified 106 fictional-only files, 47 fictional profiles; no owner profile or production archive.')
+          PYVERIFY
+      - name: Install pinned test-only Playwright shell
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip --isolated install --disable-pip-version-check --index-url https://pypi.org/simple playwright==1.62.0
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Actual fictional Chromium offline browser and native Node checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/fictional-only/qa"
+          python_bin=$(readlink -f "$(command -v python)")
+          node_bin=$(readlink -f "$(command -v node)")
+          user_id=$(id -u); group_id=$(id -g)
+          test "$user_id" != 0
+          test -x "$python_bin" && test -x "$node_bin"
+          test "$(node --version)" = v24.13.0
+          # Tests alone in a fresh OS network namespace, no Git credentials, tokens, provider or storage.
+          sudo unshare --net -- setpriv --reuid "$user_id" --regid "$group_id" --init-groups -- \
+            env -i HOME="$HOME" PATH="$PATH" PYTHONDONTWRITEBYTECODE=1 NODE_BIN="$node_bin" PYTHON_BIN="$python_bin" ROOT="$root" \
+            /bin/bash -ec '
+              cd "$ROOT"
+              "$NODE_BIN" --check ../viewer_owner_template.js
+              "$NODE_BIN" test_node.cjs > ./r2-node.json
+              "$NODE_BIN" test_scale_node.cjs > ./scale-node.json
+              "$NODE_BIN" test_synthetic_guard.cjs > ./guard-node.json
+              "$PYTHON_BIN" test_browser.py > ./r2-browser.json
+              "$PYTHON_BIN" test_scale_browser.py > ./scale-browser.json
+              "$PYTHON_BIN" test_owner_browser.py > ./guard-browser.json
+              "$PYTHON_BIN" -c "import json; n=[json.load(open(f)) for f in [\"r2-node.json\",\"scale-node.json\",\"guard-node.json\"]]; b=[json.load(open(f)) for f in [\"r2-browser.json\",\"scale-browser.json\",\"guard-browser.json\"]]; assert [x[\"tests_passed\"] for x in n]==[56,9,12] and all(x[\"tests_failed\"]==0 and not x[\"raw_data_used\"] and x[\"external_calls\"]==0 for x in n); assert b[0][\"tests_passed\"]==47 and b[1][\"checks_passed\"]==12 and b[2][\"tests_passed\"]==12; assert all(x[\"actual_browser\"] and not x[\"raw_data_used\"] and x.get(\"network_request_count\",x.get(\"network_requests\"))==0 for x in b); assert [i[\"viewport\"][0] for i in b[1][\"runs\"]]==[1440,390]; print(json.dumps({\"node\":[56,9,12],\"browser\":[47,12,12],\"egress\":0,\"fictional_only\":True,\"viewports\":[1440,390]}))"
+            '
