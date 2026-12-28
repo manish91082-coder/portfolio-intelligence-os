@@ -1,8 +1,8 @@
-import copy,hashlib,json,unittest,os,tempfile
+import copy,hashlib,json,unittest,os,tempfile,threading,time
 from pathlib import Path
 from unittest.mock import patch
 from datetime import datetime,timezone,timedelta
-from p34.control_center import ControlCenter,InvalidManifest,load,PIN,MAX_BYTES,UnavailableControlCenter
+from p34.control_center import ControlCenter,InvalidManifest,load,PIN,MAX_BYTES,UnavailableControlCenter,defer_load
 from p34.backend import Portfolio,Closed
 import test_cloud as cloud
 from test_cloud import Fixture,H,SOURCE_PROJECT,C
@@ -84,3 +84,43 @@ class ControlTests(unittest.TestCase):
   self.assertEqual(req(f,p,summary,cookie=C)[0],200)
   res=req(f,p,b,cookie=C);self.assertEqual(res[0],200);self.assertEqual(json.loads(res[2])['admission_reason'],'HASH_MISMATCH');self.assertIn('no-store',res[1]['Cache-Control']);self.assertNotIn(b'Synthetic project',res[2])
   f.active=False;self.assertEqual(req(f,p,b,cookie=C)[0],401)
+
+ def test_deferred_file_never_touched_before_first_authorized_read_and_once_only(self):
+  raw=pack(fixture());pin=hashlib.sha256(raw).hexdigest()
+  calls=[];marks=[]
+  d=defer_load({PIN:pin},'owner-test',lambda:calls.append(1) or raw,lambda:NOW,lambda a,b:marks.append((a,b)))
+  self.assertEqual(calls,[]);self.assertEqual(marks,[])
+  f=Fixture();p=Portfolio(lambda:self.fail('No DB allowed'),H,4,SOURCE_PROJECT,control_center=d);req=cloud.Tests().req
+  body={'action':'read','operation':'project_control_center','args':{}}
+  self.assertEqual(req(f,p,body)[0],401);self.assertEqual(calls,[])
+  f.active=True;res=req(f,p,body,cookie=C)
+  self.assertEqual(res[0],200);self.assertEqual(json.loads(res[2])['manifest'],fixture())
+  self.assertEqual(calls,[1]);self.assertEqual(marks,[('CONTROL_FILE','BEGIN'),('CONTROL_FILE','PASS')])
+  req(f,p,body,cookie=C);self.assertEqual(calls,[1]);f.active=False;self.assertEqual(req(f,p,body,cookie=C)[0],401)
+ def test_slow_optional_mount_returns_pending_no_new_worker_no_legacy_block(self):
+  raw=pack(fixture());pin=hashlib.sha256(raw).hexdigest();release=threading.Event();started=threading.Event();calls=[];marks=[]
+  def slow():
+   calls.append(1);started.set()
+   if not release.wait(5):raise RuntimeError('fixture release timeout')
+   return raw
+  d=defer_load({PIN:pin},'owner-test',slow,lambda:NOW,lambda a,b:marks.append((a,b)))
+  self.assertEqual(calls,[]);f=Fixture();f.active=True;p=Portfolio(lambda:cloud.DB(),H,4,SOURCE_PROJECT,control_center=d);req=cloud.Tests().req
+  body={'action':'read','operation':'project_control_center','args':{}}
+  try:
+   t0=time.monotonic();r=req(f,p,body,cookie=C);self.assertLess(time.monotonic()-t0,1.5)
+   self.assertEqual(json.loads(r[2])['status'],'CONTROL_CENTER_PENDING');self.assertIsNone(json.loads(r[2])['manifest'])
+   self.assertTrue(started.is_set())
+   r=req(f,p,body,cookie=C);self.assertEqual(json.loads(r[2])['status'],'CONTROL_CENTER_PENDING');self.assertEqual(calls,[1])
+   self.assertEqual(req(f,p,{'action':'read','operation':'summary','args':{}},cookie=C)[0],200)
+  finally:release.set()
+  self.assertTrue(d._done.wait(2))
+  self.assertEqual(json.loads(req(f,p,body,cookie=C)[2])['manifest'],fixture());self.assertEqual(calls,[1])
+  self.assertEqual(marks,[('CONTROL_FILE','BEGIN'),('CONTROL_FILE','PASS')])
+ def test_deferred_bad_pin_mode_and_bad_file_fail_closed_once(self):
+  raw=pack(fixture());calls=[];marks=[]
+  def wrong():calls.append(1);return raw
+  self.assertIsNone(defer_load({},'owner-test',wrong))
+  with self.assertRaises(Closed):defer_load({PIN:'b'*64},'owner-verification',wrong)
+  self.assertEqual(defer_load({PIN:''},'owner-test',wrong).read()['admission_reason'],'PIN_INVALID');self.assertEqual(calls,[])
+  d=defer_load({PIN:'b'*64},'owner-test',wrong,diagnostic=lambda a,b:marks.append((a,b)))
+  self.assertEqual(d.read()['admission_reason'],'HASH_MISMATCH');self.assertEqual(d.read()['admission_reason'],'HASH_MISMATCH');self.assertEqual(calls,[1]);self.assertEqual(marks,[('CONTROL_FILE','BEGIN'),('CONTROL_FILE','HASH_MISMATCH')])

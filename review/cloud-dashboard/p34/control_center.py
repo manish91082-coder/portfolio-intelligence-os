@@ -1,5 +1,5 @@
 """Read-only owner-reviewed control index. Never reads archives, URLs or databases."""
-import errno,hashlib,json,os,re,stat,unicodedata
+import errno,hashlib,json,os,re,stat,threading,unicodedata
 from datetime import datetime,timezone,timedelta,date
 from urllib.parse import urlsplit
 
@@ -172,3 +172,51 @@ def load(env,mode,reader=None,clock=None):
     except AdmissionFailure as e:return UnavailableControlCenter(e.reason)
     except InvalidManifest:return UnavailableControlCenter('SCHEMA_INVALID')
     except Exception:return UnavailableControlCenter('INTERNAL')
+
+class DeferredControlCenter:
+    # The optional mount is never touched at process startup. This object is read only
+    # after the existing two owner-authentication gates surround Portfolio.read.
+    # At most one worker, one fixed-file admission attempt per process; a slow mount
+    # never blocks startup or starts additional workers. No retry or external I/O.
+    def __init__(self,pin,reader=None,clock=None,diagnostic=None):
+        self._pin=pin;self._reader=reader;self._clock=clock
+        self._diagnostic=diagnostic or (lambda stage,state:None)
+        self._lock=threading.Lock();self._done=threading.Event()
+        self._started=False;self._result=None
+    def _mark(self,state):
+        # A diagnostics sink failure is not an admission failure and must not
+        # cause a thread traceback that could include provider exception details.
+        try:self._diagnostic('CONTROL_FILE',state)
+        except Exception:pass
+    def _run(self):
+        result=UnavailableControlCenter('INTERNAL')
+        self._mark('BEGIN')
+        try:
+            result=load({PIN:self._pin},'owner-test',self._reader,self._clock)
+            reason=result._reason if isinstance(result,UnavailableControlCenter) else None
+            self._mark(reason if reason in ADMISSION_REASONS else 'PASS')
+        except Exception:
+            result=UnavailableControlCenter('INTERNAL')
+            self._mark('INTERNAL')
+        finally:
+            # Only validated objects or fixed unavailable states may become visible.
+            with self._lock:
+                self._result=result if isinstance(result,(ControlCenter,UnavailableControlCenter)) else UnavailableControlCenter('INTERNAL')
+            self._done.set()
+    def read(self):
+        with self._lock:
+            if not self._started:
+                self._started=True
+                try:threading.Thread(target=self._run,daemon=True,name='p34-optional-admission').start()
+                except Exception:
+                    self._result=UnavailableControlCenter('INTERNAL');self._done.set()
+        # A short fixed wait for fast local reads, never an unbounded file wait.
+        if not self._done.wait(timeout=0.25):return empty('CONTROL_CENTER_PENDING')
+        with self._lock:result=self._result
+        return result.read()
+def defer_load(env,mode,reader=None,clock=None,diagnostic=None):
+    if PIN not in env:return None
+    from .backend import Closed
+    if mode!='owner-test':raise Closed()
+    if not match(SHA,env[PIN]):return UnavailableControlCenter('PIN_INVALID')
+    return DeferredControlCenter(env[PIN],reader,clock,diagnostic)

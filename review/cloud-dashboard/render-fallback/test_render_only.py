@@ -1,8 +1,8 @@
-import unittest,sys,json,hashlib
+import unittest,sys,json,hashlib,io
 from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tests'))
-from render_only import App,Bootstrap,configured,BASE_MANIFEST
+from render_only import App,Bootstrap,configured,BASE_MANIFEST,startup_mark,serve
 from test_owner_otp import OTPFixture
 from test_cloud import U,E,B,UP,DB,H,SOURCE_PROJECT,C
 from p34.auth import ManagedOwner,COOKIE
@@ -74,20 +74,39 @@ class TestApp(unittest.TestCase):
    self.assertEqual(configured({**owner,'P34_EXPECTED_MAPPING_SHA256':'b'*64}).db.expected_mapping_sha,'b'*64)
    # Optional Control Center admission failure must not prevent startup of the existing approved dashboard.
    from p34.control_center import PIN
-   with patch('p34.control_center._read_fixed_file',side_effect=RuntimeError('FICTIONAL_VALUE_NEVER_EXPOSE')):
-    a=configured({**owner,PIN:'b'*64})
-    self.assertEqual(a.db.control_center.read()['admission_reason'],'INTERNAL')
+   with patch('p34.control_center._read_fixed_file',side_effect=RuntimeError('FICTIONAL_VALUE_NEVER_EXPOSE')) as readfile:
+    marks=[];a=configured({**owner,PIN:'b'*64},lambda x,y:marks.append((x,y)))
+    self.assertFalse(readfile.called);self.assertEqual(marks,[('BASE_CHECKSUM','BEGIN'),('BASE_CHECKSUM','PASS'),('ADAPTER_CHECKSUM','BEGIN'),('ADAPTER_CHECKSUM','PASS'),('SERVICE_IDENTITY','BEGIN'),('SERVICE_IDENTITY','PASS'),('READER_PINS','BEGIN'),('READER_PINS','PASS'),('AUTH_CONSTRUCTOR','BEGIN'),('AUTH_CONSTRUCTOR','PASS'),('OPTIONAL_BINDING','BEGIN'),('OPTIONAL_BINDING','DEFERRED'),('OPTIONAL_BINDING','PASS'),('PORTFOLIO_CONSTRUCTOR','BEGIN'),('PORTFOLIO_CONSTRUCTOR','PASS'),('APP_CONSTRUCTOR','BEGIN'),('APP_CONSTRUCTOR','PASS')])
     self.assertEqual(self.req(a,path='/')[0],200)
-    self.assertEqual(self.req(a,{'action':'read','operation':'project_control_center','args':{}})[0],401)
+    self.assertEqual(self.req(a,{'action':'read','operation':'project_control_center','args':{}})[0],401);self.assertFalse(readfile.called)
     self.req(a,{'action':'signin-code-send','email':E})
     self.assertEqual(self.req(a,{'action':'signin-code-confirm','email':E,'otp':'987654'})[0],200)
-    self.assertEqual(self.req(a,{'action':'read','operation':'summary','args':{}},C)[0],200)
+    self.assertEqual(self.req(a,{'action':'read','operation':'summary','args':{}},C)[0],200);self.assertFalse(readfile.called)
     r=self.req(a,{'action':'read','operation':'project_control_center','args':{}},C)
-    self.assertEqual(json.loads(r[2])['admission_reason'],'INTERNAL');self.assertNotIn(b'FICTIONAL_VALUE',r[2])
+    self.assertEqual(json.loads(r[2])['admission_reason'],'INTERNAL');self.assertNotIn(b'FICTIONAL_VALUE',r[2]);readfile.assert_called_once();self.assertEqual(marks[-2:],[('CONTROL_FILE','BEGIN'),('CONTROL_FILE','INTERNAL')])
    with self.assertRaises(Closed):configured({**env,PIN:'b'*64})
    with self.assertRaises(Closed):configured({**owner,PIN:'b'*64,'P34_EXPECTED_FALLBACK_COMMIT':'d'*40})
    with self.assertRaises(Closed): configured({**owner,'P34_RUNTIME_MODE':'owner-verification','P34_EXPECTED_MAPPING_SHA256':'b'*64})
 
+ def test_startup_markers_allowlist_and_bind_success_failure(self):
+  buf=io.StringIO()
+  with patch('render_only.sys.stderr',buf):
+   startup_mark('BIND','PASS');startup_mark('CONTROL_FILE','HASH_MISMATCH');startup_mark('FICTIONAL_PATH_SECRET','PASS');startup_mark('BIND','FICTIONAL_CREDENTIAL')
+  self.assertEqual(buf.getvalue(),'P34_STARTUP BIND PASS\nP34_STARTUP CONTROL_FILE HASH_MISMATCH\n')
+  marks=[]
+  class FakeServer:
+   def __init__(self,*a):pass
+   def serve_forever(self):pass
+   def server_close(self):pass
+  with patch('render_only.ThreadingHTTPServer',FakeServer):
+   serve(object(),diagnostic=lambda a,b:marks.append((a,b)))
+  self.assertEqual(marks,[('BIND','BEGIN'),('BIND','PASS')])
+  class BadServer:
+   def __init__(self,*a):raise OSError('FICTIONAL_NETWORK_DETAIL')
+  marks=[]
+  with patch('render_only.ThreadingHTTPServer',BadServer):
+   with self.assertRaises(OSError):serve(object(),diagnostic=lambda a,b:marks.append((a,b)))
+  self.assertEqual(marks,[('BIND','BEGIN'),('BIND','DENIED')])
  def test_bound_exact_p32_scope_and_manifest_denial(self):
   class EvidenceDB(DB):
    def execute(self,sql,p=()):
