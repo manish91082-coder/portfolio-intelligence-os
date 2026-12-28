@@ -159,6 +159,20 @@ def run(browser,width):
  assert page.locator('.showcase-node strong').all_text_contents()==['P34','—','—','P32','—','—'] and page.evaluate('document.documentElement.scrollWidth <= innerWidth')
  assert 'source_coverage' in state['ops'] # one metadata-only initial coverage check, no body prefetch
  state['coverage_mode']='home';showAt=len(state['ops']);page.get_by_role('button',name='मंज़ूर कवरेज अभी जाँचें',exact=True).click();page.get_by_text('इस सत्र की अलग मंज़ूर स्रोत जाँच उपलब्ध; हर प्रोजेक्ट की संख्या अलग है।',exact=True).wait_for();assert state['ops'][showAt:]==['source_coverage'];assert page.locator('.showcase-node strong').all_text_contents()==['P34','3','1','P32','0','0']
+ # Decision desk: synthetic fixture only; exact scoped navigation, no media/model/query prefetch.
+ dd_at=len(state['ops']);page.get_by_role('button',name='निर्णय कार्यपत्र',exact=True).first.focus();page.keyboard.press('Enter')
+ desk=page.locator('.decision-desk');desk.wait_for();assert 'P34 · Synthetic Project' in desk.inner_text() and 'P32 ·' not in desk.inner_text();assert len(state['ops'])==dd_at and page.evaluate("document.activeElement===document.querySelector('.decision-desk h3')")
+ assert desk.locator('img,iframe,a').count()==0 and page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+ page.locator('#language').click();page.get_by_role('heading',name='Decision brief · P34 · Synthetic Project').wait_for();assert 'Actual revenue and commercial readiness are unknown' in desk.inner_text() and 'Public use, impact and launch readiness are not established' in desk.inner_text()
+ page.locator('#portfolio-coverage-filter').select_option('unmapped');assert not desk.is_visible() and page.locator('.showcase-grid .showcase-card').count()==1
+ page.get_by_role('button',name='Review decision brief',exact=True).click();assert 'P32 · Other synthetic' in desk.inner_text() and 'No approved mapping in this check' in desk.inner_text()
+ page.locator('#portfolio-coverage-filter').select_option('verified');assert not desk.is_visible() and page.locator('.showcase-grid .showcase-card').count()==1
+ page.get_by_role('button',name='Review decision brief',exact=True).click();dd_at=len(state['ops']);page.get_by_role('button',name='Review revenue for this project',exact=True).click();page.locator('#revenue-project').wait_for();assert page.locator('#revenue-project').input_value()=='P34' and len(state['ops'])==dd_at
+ # Explicitly restore the unselected revenue state for pre-existing initial-state assertions.
+ page.locator('#revenue-project').select_option('');assert page.locator('#revenue-check-demand').count()==0
+ page.locator('[data-op=projects]').click();desk.wait_for();assert page.locator('#portfolio-coverage-filter').input_value()=='verified';page.get_by_role('button',name='Close decision brief',exact=True).click();assert not desk.is_visible() and page.evaluate("document.activeElement.textContent==='Review decision brief'")
+ page.get_by_role('button',name='Clear portfolio filters',exact=True).click();assert page.locator('#portfolio-coverage-filter').input_value()=='';page.locator('#language').click();page.locator('#portfolio-filter').wait_for()
+ print(f'PASS actual decision brief fixture {width}px: keyboard focus, bilingual, approved/zero-map filtering, scoped revenue without extra request, close/reset, no images or overflow')
  page.locator('#portfolio-filter').fill('Synthetic Project');page.locator('#portfolio-status').select_option('PARTIAL');assert page.locator('.showcase-grid .showcase-card').count()==1
  return_ops=len(state['ops']);exact_project_card_button('संदर्भ खोलें').click();page.get_by_text('Recorded next action',exact=True).wait_for();page.get_by_role('button',name='पोर्टफोलियो पर लौटें',exact=True).click();page.locator('#portfolio-filter').wait_for();assert state['ops'][return_ops:]==['context','projects']
  assert page.locator('#portfolio-filter').input_value()=='Synthetic Project' and page.locator('#portfolio-status').input_value()=='PARTIAL' and page.locator('#project').input_value()=='P34' and page.locator('.showcase-grid .showcase-card').count()==1

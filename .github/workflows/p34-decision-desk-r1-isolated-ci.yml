@@ -1,0 +1,84 @@
+# Isolated source-only visual QA. No host, DB, provider, secret or real data.
+name: P34 decision desk R1 synthetic browser CI
+on:
+  push:
+    branches: [qa/p34-decision-desk-r1-20261228]
+    paths:
+      - '.github/workflows/p34-decision-desk-r1-isolated-ci.yml'
+permissions:
+  contents: read
+concurrency:
+  group: p34-decision-desk-r1-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  review:
+    if: github.repository == 'manish91082-coder/portfolio-intelligence-os' && github.ref == 'refs/heads/qa/p34-decision-desk-r1-20261228' && github.event_name == 'push' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact one-parent source candidate and eight changed paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 2930cb019aefd702b9da0d1c45b2bd4fe91f34d6
+          test "$(git rev-list --parents -n 1 HEAD | awk '{print NF}')" = 2
+          expected=$(printf '%s\n' .github/workflows/p34-decision-desk-r1-isolated-ci.yml review/cloud-dashboard/SHA256SUMS review/cloud-dashboard/public/app.js review/cloud-dashboard/public/style.css review/cloud-dashboard/render-fallback/SHA256SUMS review/cloud-dashboard/render-fallback/render_only.py review/cloud-dashboard/tests/browser_review.py review/cloud-dashboard/tests/test_candidate_dom.mjs | LC_ALL=C sort)
+          modified=$(printf '%s\n' review/cloud-dashboard/SHA256SUMS review/cloud-dashboard/public/app.js review/cloud-dashboard/public/style.css review/cloud-dashboard/render-fallback/SHA256SUMS review/cloud-dashboard/render-fallback/render_only.py review/cloud-dashboard/tests/browser_review.py review/cloud-dashboard/tests/test_candidate_dom.mjs | LC_ALL=C sort)
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git diff --diff-filter=M --name-only HEAD^ HEAD | LC_ALL=C sort)" = "$modified"
+          test "$(git diff --diff-filter=A --name-only HEAD^ HEAD)" = '.github/workflows/p34-decision-desk-r1-isolated-ci.yml'
+          sha256sum -c - <<'EXACTSOURCE'
+          cc09a0858b49d84a5ba84690d647f70818660c9c2b3e2aa19b8aa985f4c8ddc0  review/cloud-dashboard/SHA256SUMS
+          ac05cd5c2dcd9f97b17228fa9ab40a07469ed0d44daf1ed3e2962b23c0878caf  review/cloud-dashboard/public/app.js
+          6273b80abd2cf89b98da5487b4a54ee575c780f19ffce3da0f84b972277f90af  review/cloud-dashboard/public/style.css
+          719b041b63784164b2292219a105d3f06dc975b9c15169408dd64dc81bc0c07d  review/cloud-dashboard/render-fallback/SHA256SUMS
+          e01209d47e40cb15a2138cf87a3f31a2cead70ac5e9ffb3c185a507c49264e47  review/cloud-dashboard/render-fallback/render_only.py
+          b4b90efaf7417fcb5d493424c07bfebee968c5f8262c44a9720383faa94a3a0f  review/cloud-dashboard/tests/browser_review.py
+          e4e2a61eb379bc2dd6efb02c69fd1752871e561dc91da8d764b88889c2904e65  review/cloud-dashboard/tests/test_candidate_dom.mjs
+          EXACTSOURCE
+          cd review/cloud-dashboard
+          sha256sum -c SHA256SUMS
+          (cd render-fallback && sha256sum -c SHA256SUMS)
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.13.0'
+      - name: Install pinned synthetic test dependencies and exact Chromium runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip --isolated install --disable-pip-version-check --index-url https://pypi.org/simple -r review/cloud-dashboard/requirements.txt playwright==1.62.0
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Execute complete local synthetic checks and 390/1440 Chromium without network
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$PWD/review/cloud-dashboard"; python_bin=$(readlink -f "$(command -v python)"); node_bin=$(readlink -f "$(command -v node)")
+          user_id=$(id -u); group_id=$(id -g)
+          test "$user_id" != 0; test -x "$python_bin"; test -x "$node_bin"; test "$(node --version)" = v24.13.0
+          # Fail closed if a clean non-root OS network namespace cannot be created. No forwarded env secrets.
+          sudo unshare --net -- setpriv --reuid "$user_id" --regid "$group_id" --init-groups -- \
+            env -i HOME="$HOME" PATH="$PATH" PYTHONDONTWRITEBYTECODE=1 NODE_BIN="$node_bin" PYTHON_BIN="$python_bin" ROOT="$root" \
+            /bin/bash -euo pipefail -c '
+              cd "$ROOT"
+              "$NODE_BIN" --check public/app.js
+              "$NODE_BIN" --check tests/test_candidate_dom.mjs
+              "$NODE_BIN" tests/test_graph_scope.mjs
+              "$NODE_BIN" tests/test_candidate_dom.mjs | tee /tmp/p34-decision-desk-dom.log
+              grep -Fq "TOTAL 194 deterministic exact-app DOM contract checks" /tmp/p34-decision-desk-dom.log
+              "$PYTHON_BIN" -m unittest discover -s tests -v
+              (cd render-fallback && "$PYTHON_BIN" -m unittest test_render_only test_wire -v)
+              "$PYTHON_BIN" tests/browser_review.py | tee /tmp/p34-decision-desk-browser.log
+              grep -Fq "PASS actual decision brief fixture 1440px" /tmp/p34-decision-desk-browser.log
+              grep -Fq "PASS actual decision brief fixture 390px" /tmp/p34-decision-desk-browser.log
+              grep -Fq "PASS actual Chromium 1440px" /tmp/p34-decision-desk-browser.log
+              grep -Fq "PASS actual Chromium 390px" /tmp/p34-decision-desk-browser.log
+            '
