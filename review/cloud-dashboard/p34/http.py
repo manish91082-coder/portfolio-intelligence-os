@@ -2,7 +2,7 @@
 import os,json,re
 from .auth import ManagedOwner,VerificationOwner,cookie_value,set_cookie,CLEAR,read_json
 from .backend import Portfolio,postgres_connector,Closed,exact,string
-from .binding_pins import DATA_PIN_KEYS,review_pins,review_connection,dormant_reader_pins
+from .binding_pins import DATA_PIN_KEYS,review_pins,review_connection,dormant_reader_pins,CONTROL_CENTER_PIN
 HEADERS={'Cache-Control':'private, no-store','Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"}
 def respond(status,data,cookie=None):return status,{**HEADERS,**({'Set-Cookie':cookie} if cookie else {})},json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
 def handler(method,path,headers,raw,auth,portfolio):
@@ -52,6 +52,8 @@ def configured():
  if os.getenv('VERCEL')!='1' or not re.fullmatch(r'dpl_[A-Za-z0-9]+',os.getenv('VERCEL_DEPLOYMENT_ID','')) or not re.fullmatch(r'[a-z0-9-]+\.vercel\.app',os.getenv('VERCEL_URL','')) or not re.fullmatch(r'prj_[A-Za-z0-9]+',os.getenv('P34_EXPECTED_PROJECT_ID','')) or os.getenv('P34_RUNTIME_MODE') not in ('owner-test','owner-verification') or os.getenv('VERCEL_ENV')!='preview' or os.getenv('VERCEL_TARGET_ENV')!='preview' or os.getenv('VERCEL_PROJECT_ID')!=os.getenv('P34_EXPECTED_PROJECT_ID') or not os.getenv('P34_EXPECTED_PROJECT_ID') or not os.getenv('VERCEL_URL'):raise Closed()
  origin='https://'+os.environ['VERCEL_URL']
  mode=os.environ['P34_RUNTIME_MODE']
+ # Only Render fixed server-only secret-file binding is reviewed; Vercel remains unbound.
+ if CONTROL_CENTER_PIN in os.environ:raise Closed()
  if mode=='owner-verification' and any(k in os.environ for k in ('P34_READ_DSN','P34_SOURCE_SHA256','P34_TARGET_MESSAGES','P34_EXPECTED_SOURCE_PROJECT_ID',*DATA_PIN_KEYS)):raise Closed()
  mapping,projection,attachment=review_pins(os.environ)
  selected=None if mode=='owner-verification' else review_connection(os.environ,(mapping,projection,attachment))

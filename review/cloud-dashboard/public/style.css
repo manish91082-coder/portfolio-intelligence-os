@@ -28,3 +28,13 @@
 /* Decision desk: selected project only. No media, network or automated assessment. */
 .decision-desk{margin:10px 0 18px;padding:clamp(12px,2.6vw,22px);background:linear-gradient(145deg,#edf7f0,#f8fbf9);border:1px solid #8fb6a1;border-radius:14px;min-width:0;overflow-wrap:anywhere;color:#173f32}
 .decision-desk[hidden]{display:none}.decision-desk h3{font-size:clamp(18px,2.6vw,26px);line-height:1.35;margin:0 0 8px}.decision-desk h3:focus{outline:3px solid #ad6927;outline-offset:3px}.decision-desk-meta{background:#fff;border:1px solid #bdd3c4;border-radius:10px;padding:12px;margin:12px 0;min-width:0}.decision-desk-meta p{margin:6px 0;overflow-wrap:anywhere}.decision-desk-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.decision-desk-lens{background:#fff;border:1px solid #c4d9cd;border-radius:10px;min-width:0;padding:12px}.decision-desk-lens h4{font-size:16px;margin:0 0 5px;color:#214f3a}.decision-desk-lens p{font-size:14px;margin:5px 0 9px;overflow-wrap:anywhere}.decision-desk button{white-space:normal;max-width:100%;overflow-wrap:anywhere;text-align:left;margin:3px 4px 3px 0}.showcase-links button[aria-expanded=true]{background:#22543a;color:#fff}.decision-desk button:focus-visible{outline:3px solid #ad6927;outline-offset:2px}@media(max-width:720px){.decision-desk-grid{grid-template-columns:1fr}.decision-desk button{min-height:40px}.decision-desk-lens{padding:10px}}
+
+/* Owner-reviewed control index: bounded text, no external media. */
+.control-intro,.control-task,.control-link{overflow-wrap:anywhere;min-width:0}
+.control-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:12px 0}
+.control-controls label{display:flex;flex-direction:column;gap:4px;flex:1 1 180px;min-width:0}
+.control-controls input,.control-controls select,.control-controls button,.control-link a{min-height:44px;max-width:100%;box-sizing:border-box}
+.control-link{padding:8px 0;border-top:1px solid #8196a1}
+.control-link a{display:inline-flex;align-items:center}
+.control-link small,.control-task small{display:block;white-space:normal}
+.control-task{border:1px solid #8196a1;border-radius:10px;padding:12px;margin:8px 0}
