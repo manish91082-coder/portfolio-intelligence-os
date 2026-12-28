@@ -1,5 +1,5 @@
 """Read-only owner-reviewed control index. Never reads archives, URLs or databases."""
-import hashlib,json,os,re,stat,unicodedata
+import errno,hashlib,json,os,re,stat,unicodedata
 from datetime import datetime,timezone,timedelta,date
 from urllib.parse import urlsplit
 
@@ -27,6 +27,18 @@ LINK_KEYS={'role','audience','label','url','verified_date','version','sha256'}
 TASK_KEYS={'id','name','status','blocked','waiting_on','next_review','updated_at','project_ids'}
 
 class InvalidManifest(ValueError):pass
+# Fixed allowlisted categories only. Do not include provider exception text, path,
+# hash, account, source records or secret values in the owner-facing response.
+ADMISSION_REASONS=frozenset({'PIN_INVALID','FILE_MISSING','FILE_TYPE_OR_SYMLINK','FILE_SIZE','FILE_ACCESS','HASH_MISMATCH','SCHEMA_INVALID','TIME_INVALID','INTERNAL'})
+class AdmissionFailure(InvalidManifest):
+    def __init__(self,reason):
+        self.reason=reason if reason in ADMISSION_REASONS else 'INTERNAL'
+        super().__init__('CONTROL_CENTER_UNAVAILABLE')
+class UnavailableControlCenter:
+    def __init__(self,reason):
+        self._reason=reason if reason in ADMISSION_REASONS else 'INTERNAL'
+    def read(self):
+        return {**empty('CONTROL_CENTER_UNAVAILABLE'),'admission_reason':self._reason}
 def require(flag):
     if not flag:raise InvalidManifest('CONTROL_CENTER_INVALID')
 def exact(v,keys):return type(v) is dict and set(v)==keys
@@ -122,27 +134,41 @@ class ControlCenter:
     def __init__(self,raw,pin,clock=None):
         self._raw=raw;self._pin=pin;self._clock=clock or (lambda:datetime.now(timezone.utc))
         _,self._stamp=parse(raw,pin)
-        now=self._clock();require(self._stamp<=now+timedelta(minutes=5))
+        now=self._clock()
+        if self._stamp>now+timedelta(minutes=5):raise AdmissionFailure('TIME_INVALID')
     def read(self):
         now=self._clock()
-        if self._stamp>now+timedelta(minutes=5):return empty('CONTROL_CENTER_INVALID')
+        if self._stamp>now+timedelta(minutes=5):return UnavailableControlCenter('TIME_INVALID').read()
         if now-self._stamp>MAX_AGE:return empty('CONTROL_CENTER_STALE')
         # Parse immutable pinned bytes again to avoid caller mutation of a shared object.
         m,_=parse(self._raw,self._pin)
         return {'scope':'owner_reviewed_project_control_center','status':'CONTROL_CENTER_REVIEWED_SNAPSHOT','execution_authorized':False,'approval_authorized':False,'manifest':m,'manifest_sha256':self._pin}
 def _read_fixed_file():
     # Exact provider secret-file path only. No caller-supplied paths nor URLs.
-    fd=os.open(FILE,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    try:fd=os.open(FILE,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    except FileNotFoundError:raise AdmissionFailure('FILE_MISSING') from None
+    except OSError as e:
+        raise AdmissionFailure('FILE_TYPE_OR_SYMLINK' if e.errno==errno.ELOOP else 'FILE_ACCESS') from None
     try:
-        s=os.fstat(fd);require(stat.S_ISREG(s.st_mode) and 0<s.st_size<=MAX_BYTES)
+        s=os.fstat(fd)
+        if not stat.S_ISREG(s.st_mode):raise AdmissionFailure('FILE_TYPE_OR_SYMLINK')
+        if not 0<s.st_size<=MAX_BYTES:raise AdmissionFailure('FILE_SIZE')
         with os.fdopen(fd,'rb',closefd=False) as f:raw=f.read(MAX_BYTES+1)
-        require(len(raw)==s.st_size and len(raw)<=MAX_BYTES)
+        if len(raw)!=s.st_size or len(raw)>MAX_BYTES:raise AdmissionFailure('FILE_SIZE')
         return raw
+    except OSError:raise AdmissionFailure('FILE_ACCESS') from None
     finally:os.close(fd)
 def load(env,mode,reader=None,clock=None):
     if PIN not in env:return None
     from .backend import Closed
+    # Mode is an unrelated approval boundary: never admit outside the exact owner TEST runtime.
+    if mode!='owner-test':raise Closed()
     try:
-        require(mode=='owner-test' and match(SHA,env[PIN]))
-        return ControlCenter((reader or _read_fixed_file)(),env[PIN],clock)
-    except Exception:raise Closed() from None
+        if not match(SHA,env[PIN]):raise AdmissionFailure('PIN_INVALID')
+        raw=(reader or _read_fixed_file)()
+        if type(raw) is not bytes or not 0<len(raw)<=MAX_BYTES:raise AdmissionFailure('FILE_SIZE')
+        if hashlib.sha256(raw).hexdigest()!=env[PIN]:raise AdmissionFailure('HASH_MISMATCH')
+        return ControlCenter(raw,env[PIN],clock)
+    except AdmissionFailure as e:return UnavailableControlCenter(e.reason)
+    except InvalidManifest:return UnavailableControlCenter('SCHEMA_INVALID')
+    except Exception:return UnavailableControlCenter('INTERNAL')
